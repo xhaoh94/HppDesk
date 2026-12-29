@@ -2,7 +2,7 @@
   "name": "HppDesk",
   "slug": "hppet",
   "identifier": "com.hplusplus.hppdesk",
-  "version": "0.3.4",
+  "version": "0.3.0",
   "windows": {
     "displayName": "HppDesk",
     "installDirName": "HppDesk",
@@ -17,7 +17,7 @@
   },
   "android": {
     "minSdk": 26,
-    "versionCode": 30400,
+    "versionCode": 30000,
     "launcherAlias": "dev.cpui.CpuiActivity",
     "extractNativeLibs": true,
     "permissions": [
