@@ -8,10 +8,16 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.LinkAddress
+import android.net.LinkProperties
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Build
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
+import android.os.PowerManager
 import android.os.ResultReceiver
 import android.os.SystemClock
 import android.util.Log
@@ -19,6 +25,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.IntentCompat
 import com.easytier.jni.EasyTierJNI
 import java.io.File
+import java.net.Inet4Address
+import java.net.Inet6Address
 import java.net.InetAddress
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Semaphore
@@ -42,6 +50,8 @@ class EasyTierVpnService : VpnService() {
         const val EXTRA_READY = "com.hplusplus.hppdesk.vpn.READY"
         const val ACTION_STOP = "com.hplusplus.hppdesk.vpn.STOP"
         private const val EVENT_COALESCE_MS = 150L
+        private const val RECOVERY_WAKELOCK_MS = 60_000L
+        private const val WAKELOCK_REFRESH_GAP_MS = 4_000L
 
         @Volatile
         var instance: EasyTierVpnService? = null
@@ -118,6 +128,15 @@ class EasyTierVpnService : VpnService() {
     private var sessionArgs: ServiceStartArgs? = null
     private var monitor: VpnRecoveryMonitor? = null
     @Volatile private var recovery = ""
+
+    private val wakeLockGuard = Any()
+    private var recoveryWakeLock: PowerManager.WakeLock? = null
+    private var lastWakeRefreshMs = 0L
+    private var lastWakeTimeoutMs = 0L
+    private val networkStateLock = Any()
+    private var defaultNetworkCallback: ConnectivityManager.NetworkCallback? = null
+    private var lastDefaultNetwork: Network? = null
+    private var lastLinkSignature = ""
     /** 最近一次已应用的前台通知内容与权限状态，避免重复 startForeground。 */
     @Volatile
     private var foregroundNotificationKey: String? = null
@@ -130,6 +149,159 @@ class EasyTierVpnService : VpnService() {
 
     fun isRunning(): Boolean = running
     fun hasSession(): Boolean = running || recovery.isNotEmpty()
+
+    private fun acquireRecoveryWakeLock(timeoutMs: Long) {
+        if (timeoutMs <= 0L) return
+        synchronized(wakeLockGuard) {
+            val now = SystemClock.elapsedRealtime()
+            if (recoveryWakeLock?.isHeld == true &&
+                now - lastWakeRefreshMs < WAKELOCK_REFRESH_GAP_MS &&
+                timeoutMs <= lastWakeTimeoutMs
+            ) {
+                return
+            }
+            runCatching {
+                var lock = recoveryWakeLock
+                if (lock == null) {
+                    val pm = getSystemService(PowerManager::class.java)
+                    if (pm == null) return
+                    lock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "HppDesk:VpnRecovery")
+                    lock.setReferenceCounted(false)
+                    recoveryWakeLock = lock
+                }
+                lock.acquire(timeoutMs)
+                lastWakeRefreshMs = now
+                lastWakeTimeoutMs = timeoutMs
+            }
+        }
+    }
+
+    private fun releaseRecoveryWakeLock() {
+        synchronized(wakeLockGuard) {
+            lastWakeRefreshMs = 0L
+            lastWakeTimeoutMs = 0L
+            runCatching {
+                recoveryWakeLock?.let { if (it.isHeld) it.release() }
+            }
+        }
+    }
+
+    private fun linkSignature(lp: LinkProperties?): String {
+        if (lp == null) return ""
+        val items = sortedSetOf<String>()
+        for (la: LinkAddress in lp.linkAddresses) {
+            val addr = la.address ?: continue
+            if (addr.isLoopbackAddress || addr.isLinkLocalAddress ||
+                addr.isMulticastAddress || addr.isAnyLocalAddress
+            ) {
+                continue
+            }
+            when (addr) {
+                is Inet4Address -> items.add("v4:" + addr.hostAddress)
+                is Inet6Address -> {
+                    val bytes = addr.address ?: continue
+                    if (bytes.size == 16) {
+                        val sb = StringBuilder("v6:")
+                        for (i in 0 until 8) {
+                            val v = bytes[i].toInt() and 0xff
+                            sb.append(Character.forDigit(v ushr 4, 16))
+                            sb.append(Character.forDigit(v and 0x0f, 16))
+                        }
+                        items.add(sb.toString())
+                    }
+                }
+            }
+        }
+        return (lp.interfaceName ?: "") + "|" + items.joinToString(",")
+    }
+
+    private fun notifyDefaultNetworkChanged(reason: String) {
+        acquireRecoveryWakeLock(RECOVERY_WAKELOCK_MS)
+        Log.i(TAG, "default network changed: $reason")
+    }
+
+    private fun registerNetworkMonitor() {
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return
+        synchronized(networkStateLock) {
+            if (defaultNetworkCallback != null) return
+            lastDefaultNetwork = null
+            lastLinkSignature = ""
+            runCatching {
+                val active = cm.activeNetwork
+                if (active != null) {
+                    val caps = cm.getNetworkCapabilities(active)
+                    if (caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                        lastDefaultNetwork = active
+                        lastLinkSignature = linkSignature(cm.getLinkProperties(active))
+                    }
+                }
+            }
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    if (isVpnNetwork(cm, network)) return
+                    val sig = runCatching { linkSignature(cm.getLinkProperties(network)) }.getOrDefault("")
+                    var changed = false
+                    synchronized(networkStateLock) {
+                        changed = network != lastDefaultNetwork
+                        lastDefaultNetwork = network
+                        if (sig.isNotEmpty()) lastLinkSignature = sig
+                    }
+                    if (changed) notifyDefaultNetworkChanged("default-network-available")
+                }
+
+                override fun onLost(network: Network) {
+                    var changed = false
+                    synchronized(networkStateLock) {
+                        changed = network == lastDefaultNetwork
+                        if (changed) {
+                            lastDefaultNetwork = null
+                            lastLinkSignature = ""
+                        }
+                    }
+                    if (changed) notifyDefaultNetworkChanged("default-network-lost")
+                }
+
+                override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) {
+                    if (isVpnNetwork(cm, network)) return
+                    val sig = linkSignature(lp)
+                    if (sig.isEmpty()) return
+                    var changed = false
+                    synchronized(networkStateLock) {
+                        val switched = lastDefaultNetwork != null && network != lastDefaultNetwork
+                        if (switched || lastDefaultNetwork == null) lastDefaultNetwork = network
+                        changed = switched || sig != lastLinkSignature
+                        if (changed) lastLinkSignature = sig
+                    }
+                    if (changed) notifyDefaultNetworkChanged("link-properties-changed")
+                }
+            }
+            runCatching {
+                cm.registerDefaultNetworkCallback(callback)
+                defaultNetworkCallback = callback
+            }.onFailure { Log.w(TAG, "Cannot monitor default network", it) }
+        }
+    }
+
+    private fun isVpnNetwork(cm: ConnectivityManager, network: Network): Boolean {
+        return runCatching {
+            val caps = cm.getNetworkCapabilities(network)
+            caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+        }.getOrDefault(false)
+    }
+
+    private fun unregisterNetworkMonitor() {
+        val cm = getSystemService(ConnectivityManager::class.java)
+        val callback: ConnectivityManager.NetworkCallback?
+        synchronized(networkStateLock) {
+            callback = defaultNetworkCallback
+            defaultNetworkCallback = null
+            lastDefaultNetwork = null
+            lastLinkSignature = ""
+        }
+        if (cm != null && callback != null) {
+            runCatching { cm.unregisterNetworkCallback(callback) }
+        }
+    }
 
     private fun sendStateChanged(recoveryFailed: Boolean = false) {
         MainAppIdentity.installed(this)?.let { target ->
@@ -218,6 +390,8 @@ class EasyTierVpnService : VpnService() {
             }
 
             showForegroundNotification(args.title, "正在准备组网…")
+            registerNetworkMonitor()
+            acquireRecoveryWakeLock(RECOVERY_WAKELOCK_MS)
 
             val latch = CountDownLatch(1)
             val result = AtomicReference<String?>(null)
@@ -750,6 +924,8 @@ class EasyTierVpnService : VpnService() {
         // 和 doStart 的写入串行，避免两边交错改 running/instanceName/currentParams。
         synchronized(this) {
             clearRecovery()
+            unregisterNetworkMonitor()
+            releaseRecoveryWakeLock()
             startThread?.interrupt()
             startThread = null
             stopRouteMonitor()
@@ -782,6 +958,8 @@ class EasyTierVpnService : VpnService() {
         Log.w(TAG, "fail: $message")
         if (recovery.isNotEmpty()) showRecoveryNotice()
         clearRecovery(failed = true)
+        unregisterNetworkMonitor()
+        releaseRecoveryWakeLock()
         lastError = message
         stopRouteMonitor()
         runCatching { EasyTierJNI.setInstanceEventCallback(null) }
@@ -913,6 +1091,7 @@ class EasyTierVpnService : VpnService() {
         // 不调用默认的 stopSelf()。立即交还 TUN、销毁内核实例，只保留等待通知和监听器。
         Log.i(TAG, "VPN revoked, waiting for a replacement VPN")
         recovery = "waiting"
+        acquireRecoveryWakeLock(RECOVERY_WAKELOCK_MS)
         watcher.onRevoked()
         stopRouteMonitor()
         runCatching { EasyTierJNI.setInstanceEventCallback(null) }
@@ -932,6 +1111,7 @@ class EasyTierVpnService : VpnService() {
         watcher.close()
         monitor = null
         recovery = "restoring"
+        acquireRecoveryWakeLock(RECOVERY_WAKELOCK_MS)
         showForegroundNotification(args.title, "正在恢复组网…")
         sendStateChanged()
         val thread = Thread({
@@ -961,6 +1141,8 @@ class EasyTierVpnService : VpnService() {
         Log.i(TAG, "onDestroy")
         startThread?.interrupt()
         stopRouteMonitor()
+        unregisterNetworkMonitor()
+        releaseRecoveryWakeLock()
         runCatching { EasyTierJNI.setInstanceEventCallback(null) }
         synchronized(this) {
             val wasActive = hasSession()
