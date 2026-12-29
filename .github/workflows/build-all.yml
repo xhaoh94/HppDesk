@@ -233,7 +233,7 @@ jobs:
       - name: Build Linux desktop
         env:
           VERSION: ${{ needs.validate.outputs.version }}
-          GOFLAGS: -tags hppet_remote
+          GOFLAGS: -tags=hppet_remote
         run: |
           set -euo pipefail
           cd go
@@ -515,6 +515,11 @@ jobs:
           print(json.load(open("go/mygo.json", encoding="utf-8"))["android"]["versionCode"])
           PY
           )"
+          expected_app_label="$(python3 - <<'PY'
+          import json
+          print(json.load(open("go/mygo.json", encoding="utf-8"))["name"])
+          PY
+          )"
           for arch in arm64 x86_64; do
             f="release-assets/hppet-android-$arch-release.apk"
             abi="$arch"
@@ -522,7 +527,7 @@ jobs:
             echo "== $f"
             badging="$("$SDK_ROOT/build-tools/36.0.0/aapt" dump badging "$f")"
             printf '%s\n' "$badging" | grep "versionCode='$expected_app_code'"
-            printf '%s\n' "$badging" | grep "application-label:'hppdesk'"
+            printf '%s\n' "$badging" | grep -F "application-label:'$expected_app_label'"
             manifest="$("$SDK_ROOT/build-tools/36.0.0/aapt" dump xmltree "$f" AndroidManifest.xml)"
             printf '%s\n' "$manifest" | grep 'android:name(0x01010003)="dev.cpui.CpuiActivity"'
             printf '%s\n' "$manifest" | grep 'android:targetActivity(0x01010202)="dev.mygo.MyGoActivity"'
