@@ -27,12 +27,22 @@ func IsElevated() bool {
 
 // RelaunchAsAdmin 以管理员身份重新启动当前程序（会弹 UAC）。
 func RelaunchAsAdmin() error {
-	return relaunchAsAdmin(false)
+	return relaunchAsAdmin(false, false)
+}
+
+// RelaunchAsAdminUI 用于界面上的「以管理员身份重启」：给新实例带上标记，
+// 让它在旧实例尚未退出时等待并接管单实例锁，而不是把命令行交回旧实例后退出。
+func RelaunchAsAdminUI() error {
+	return relaunchAsAdmin(false, true)
 }
 
 // SHELLEXECUTEINFOW 的指针字段按平台字长对齐。
+// 注意 fMask 是 ULONG_PTR：x64 下必须占满 8 字节，否则从 fMask 起所有字段
+// 都会错位（之前 mask 声明成 uint32，导致 ShellExecuteExW 读到错误的
+// lpVerb/lpFile，提权重启报 Access is denied）。
 type shellExecuteInfo struct {
-	size, mask                        uint32
+	size                              uint32
+	mask                              uintptr
 	window                            windows.Handle
 	verb, file, parameters, directory *uint16
 	show                              int32
@@ -43,7 +53,7 @@ type shellExecuteInfo struct {
 	icon, process                     windows.Handle
 }
 
-func relaunchAsAdmin(wait bool) error {
+func relaunchAsAdmin(wait, replacing bool) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -54,11 +64,39 @@ func relaunchAsAdmin(wait bool) error {
 	}
 	opPtr, _ := syscall.UTF16PtrFromString("runas")
 	// 提权重启仍要保留 --autostart，避免静默启动时弹出主窗口。
-	args := make([]string, 0, len(os.Args)-1)
+	args := make([]string, 0, len(os.Args))
 	for _, arg := range os.Args[1:] {
 		args = append(args, windows.EscapeArg(arg))
 	}
-	params, err := syscall.UTF16PtrFromString(strings.Join(args, " "))
+	if replacing {
+		args = append(args, "--elevated-relaunch")
+	}
+	joined := strings.Join(args, " ")
+	if !wait {
+		// 界面的「以管理员重启」走 ShellExecuteW：不依赖
+		// SHELLEXECUTEINFOW，在受限/沙箱环境里 ShellExecuteExW 会直接
+		// 返回 ERROR_ACCESS_DENIED，而 ShellExecuteW 能正常弹出 UAC。
+		var paramsPtr *uint16
+		if joined != "" {
+			paramsPtr, err = syscall.UTF16PtrFromString(joined)
+			if err != nil {
+				return err
+			}
+		}
+		ret, _, _ := procShellExecuteW.Call(
+			0,
+			uintptr(unsafe.Pointer(opPtr)),
+			uintptr(unsafe.Pointer(exePtr)),
+			uintptr(unsafe.Pointer(paramsPtr)),
+			0,
+			windows.SW_SHOWNORMAL,
+		)
+		if int(ret) <= 32 {
+			return fmt.Errorf("以管理员重启失败：%w", syscall.Errno(ret))
+		}
+		return nil
+	}
+	params, err := syscall.UTF16PtrFromString(joined)
 	if err != nil {
 		return err
 	}

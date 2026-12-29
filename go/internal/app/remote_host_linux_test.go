@@ -13,12 +13,13 @@ func TestLinuxRemoteViewer(t *testing.T) {
 	a, tt := newTestApp(t)
 	defer tt.Close()
 	tt.Frame()
+	a.Running.Set(true)
 	a.Tab.Set(remoteTab)
 	tt.Frame()
 	if !tt.HasText("我的设备") || tt.HasExactText("远程设置") || tt.HasExactText("设置密码") {
 		t.Fatal(tt.Texts())
 	}
-	if !tt.HasText("直接连接") || !tt.HasText("最近访问") || !tt.HasText("组网内设备") || !remote.CanView || a.remote.deviceTab.Peek() != networkDevices {
+	if !tt.HasText("IP 直连") || !tt.HasText("最近访问") || !tt.HasText("组网内设备") || !remote.CanView || a.remote.deviceTab.Peek() != networkDevices {
 		t.Fatal(tt.Texts())
 	}
 	if err := tt.Click("连接画质"); err != nil {
@@ -28,7 +29,7 @@ func TestLinuxRemoteViewer(t *testing.T) {
 	if !tt.HasExactText("2K") || !tt.HasExactText("4K") || a.remote.quality.Peek().Resolution() != "1080p" {
 		t.Fatal(tt.Texts())
 	}
-	tt.Click("连接画质")
+	tt.ClickAt(ui.Point{X: 4, Y: 4})
 	tt.Frame()
 	if err := tt.Click("本机访问"); err != nil {
 		t.Fatal(err)
@@ -37,7 +38,7 @@ func TestLinuxRemoteViewer(t *testing.T) {
 	if a.remote.worker != nil || a.Store.Settings.RemoteListen != nil {
 		t.Fatal("unexpected access grant")
 	}
-	if !tt.HasText("Linux  ·  本机") || !tt.HasText("远程访问") || !tt.HasExactText("设置密码") || tt.HasText("复制地址") {
+	if !tt.HasText("允许远程访问") || !tt.HasText("远程访问") || !tt.HasExactText("设置密码") || tt.HasText("复制地址") || tt.HasText("Linux  ·  本机") {
 		t.Fatal("未开启时应展示本机和权限，隐藏访问地址", tt.Texts())
 	}
 	if err := tt.Click("设置密码"); err != nil {
@@ -83,7 +84,7 @@ func TestLinuxRemoteHostCard(t *testing.T) {
 	a.Tab.Set(remoteTab)
 	tt.Frame()
 	tt.Frame()
-	if !tt.HasExactText("连接") || !tt.HasText("书房工作站") || !tt.HasText("直接连接") {
+	if !tt.HasExactText("连接") || !tt.HasText("书房工作站") || !tt.HasText("IP 直连") {
 		t.Fatal(tt.Texts())
 	}
 	saveShot(t, tt, "linux-remote")
@@ -91,7 +92,7 @@ func TestLinuxRemoteHostCard(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("组网地址") || !tt.HasText("复制地址") || !tt.HasText(r.local) || !tt.HasText(a.LocalHost) || tt.HasText("是否开启组网远程") || tt.HasExactText("组网远程") || tt.HasExactText("已关闭") || !tt.HasText("复制文字和文件") {
+	if !tt.HasText("组网地址") || !tt.HasText("复制地址") || !tt.HasText(r.local) || tt.HasText("是否开启组网远程") || tt.HasExactText("组网远程") || tt.HasExactText("已关闭") || !tt.HasText("复制文字和文件") {
 		t.Fatal("未显示组网访问卡片", tt.Texts())
 	}
 	saveShot(t, tt, "linux-host-card")

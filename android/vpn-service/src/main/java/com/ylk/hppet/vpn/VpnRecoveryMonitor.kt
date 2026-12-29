@@ -1,4 +1,4 @@
-package com.ylk.hppet.vpn
+package com.hplusplus.hppdesk.vpn
 
 import android.content.Context
 import android.net.ConnectivityManager

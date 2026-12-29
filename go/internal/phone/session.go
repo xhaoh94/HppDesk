@@ -3,6 +3,7 @@
 package phone
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -13,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/native"
@@ -37,8 +39,13 @@ type Session struct {
 	Quality     remote.Quality
 	Platform    androidbridge.Remote
 	Input       chan []byte
-	Change      chan remote.Quality
-	Prefs       chan Prefs
+	// Urgent carries button/key/release packets separately from best-effort
+	// pointer motion, so a motion burst cannot delay or drop a click.
+	Urgent chan []byte
+	Change chan remote.Quality
+	Prefs  chan Prefs
+	// DisplayRequests 发送虚拟桌面列表、切换、新增、调分辨率与移除请求。
+	DisplayRequests chan remote.Message
 	// Privacy、LockAfter、AllowFiles 是发起会话时的初始选项。
 	Privacy, LockAfter, AllowFiles bool
 	// All callbacks run on the session goroutine. Present must call done after
@@ -49,8 +56,19 @@ type Session struct {
 	allowClip bool
 	Present   func(Frame, func())
 	Report    func(remote.VideoStats)
+	// Cursor 接收被控端的光标形状与视频内是否已嵌入光标。
+	Cursor func(shape string, embedded bool)
+	// Displays 接收虚拟桌面列表与操作结果（event 为消息类型）。
+	Displays func(event string, msg remote.Message)
 	// FallbackNote 说明本次会话自动改用的编码及原因，在 Ready 之前写入。
 	FallbackNote string
+	// Unlock 在系统桌面已锁定时请求对方的系统账户密码（Android 控制端）。
+	// remember 为真且系统确认解锁后，由会话保存系统密码。
+	Unlock func(ctx context.Context, info remote.LoginInfo) (password []byte, remember bool, ok bool)
+	// DeviceKey 是控制端保存设备偏好的标识，也用于绑定保存的系统密码。
+	DeviceKey string
+	// Power 在已授权的控制会话中请求重启或关机（restart / shutdown）。
+	Power chan string
 }
 
 type codecUnavailableError struct{ codec remote.Codec }
@@ -201,8 +219,14 @@ func (s *Session) runCodec(parent context.Context, path string, cfg *tls.Config,
 	defer stop()
 	conn.SetDeadline(time.Now().Add(12 * time.Second))
 	reader := remote.NewReader(conn)
-	if err = remote.Login(conn, reader, password); err != nil {
+	var login remote.LoginInfo
+	if err = remote.LoginDevice(conn, reader, password, &login); err != nil {
 		return err
+	}
+	if login.Locked {
+		if err = s.unlockDesktop(ctx, conn, reader, login); err != nil {
+			return err
+		}
 	}
 
 	proc := exec.CommandContext(ctx, path, "--receive", s.Local, s.Peer, strconv.Itoa(int(s.Quality.Codec)))
@@ -232,11 +256,9 @@ func (s *Session) runCodec(parent context.Context, path string, cfg *tls.Config,
 			return errors.New("启动安卓媒体接收端失败")
 		}
 	}
-	write := func(m remote.Message) error {
-		conn.SetWriteDeadline(time.Now().Add(3 * time.Second))
-		return json.NewEncoder(conn).Encode(m)
-	}
-	if err = write(remote.Message{Type: "offer", SDP: string(offer.Data), Quality: s.Quality, Privacy: s.Privacy, LockAfter: s.LockAfter}); err != nil {
+	write := func(m remote.Message) error { return writeMessage(conn, m) }
+	showCursor := false
+	if err = write(remote.Message{Type: "offer", SDP: string(offer.Data), Quality: s.Quality, Privacy: s.Privacy, LockAfter: s.LockAfter, ShowCursor: &showCursor}); err != nil {
 		return err
 	}
 	answer, err := reader.Next()
@@ -268,6 +290,60 @@ func (s *Session) runCodec(parent context.Context, path string, cfg *tls.Config,
 		}
 	}()
 	return s.play(ctx, packets, in, write, messages, answer.Control)
+}
+
+func writeMessage(conn *tls.Conn, m remote.Message) error {
+	conn.SetWriteDeadline(time.Now().Add(3 * time.Second))
+	return json.NewEncoder(conn).Encode(m)
+}
+
+// unlockDesktop 处理 Windows/Linux 被控端的系统解锁：向 UI 取得系统账户
+// 密码后提交给已认证的会话，并等待系统确认解锁。
+func (s *Session) unlockDesktop(ctx context.Context, conn *tls.Conn, reader remote.Reader, info remote.LoginInfo) error {
+	if s.Unlock == nil {
+		return errors.New("请用 Windows 控制端解锁此设备")
+	}
+	conn.SetDeadline(time.Time{})
+	password, remember, ok := s.Unlock(ctx, info)
+	defer clear(password)
+	if !ok || ctx.Err() != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return errors.New("已取消系统解锁")
+	}
+	if len(password) == 0 || len(password) > 512 {
+		return errors.New("系统密码长度无效")
+	}
+	if err := writeMessage(conn, remote.Message{Type: "unlock", SystemPassword: password}); err != nil {
+		return errors.New("无法提交系统解锁请求")
+	}
+	conn.SetReadDeadline(time.Now().Add(15 * time.Second))
+	reply, err := reader.Next()
+	if err != nil {
+		return errors.New("系统解锁请求已中断")
+	}
+	switch reply.Type {
+	case "unlocked":
+		if remember && s.DeviceKey != "" {
+			_ = info.SaveSystemPassword(s.DeviceKey, password)
+		}
+		conn.SetDeadline(time.Now().Add(12 * time.Second))
+		return nil
+	case "limited":
+		return errors.New("系统解锁尝试过多，请稍后重试")
+	default:
+		// 已保存的系统密码失效时删除，避免下次仍用旧密码重试。
+		if s.DeviceKey != "" {
+			if saved := info.SystemPassword(s.DeviceKey); len(saved) > 0 {
+				if bytes.Equal(saved, password) {
+					_ = remote.ForgetSystemPassword(s.DeviceKey)
+				}
+				clear(saved)
+			}
+		}
+		return errors.New("系统密码错误或系统未确认解锁")
+	}
 }
 
 func readPackets(ctx context.Context, r io.Reader) <-chan pipe.Packet {
@@ -313,6 +389,8 @@ func (s *Session) play(ctx context.Context, packets <-chan pipe.Packet, in io.Wr
 	defer poll.Stop()
 	var prev pipe.Counters
 	var pending remote.Quality
+	var cursorShape = "default"
+	var cursorEmbedded bool
 	var changed time.Time
 	start, lastSample := time.Now(), time.Now()
 	var w, h, fps int
@@ -322,8 +400,9 @@ func (s *Session) play(ctx context.Context, packets <-chan pipe.Packet, in io.Wr
 	front := 0
 	ack := make(chan struct{}, 1)
 	posted := false
-	// 自适应抖动缓冲：按帧到达间隔的偏差估计抖动，延迟 0～30ms。
-	// 网络平稳时立即解码（0 延迟），抖动增大时才用少量播放延迟平滑画面。
+	// 自适应抖动缓冲：按帧到达间隔的偏差估计抖动，延迟 0～15ms。
+	// 网络平稳时立即解码（0 延迟），只有抖动明显增大时才平滑画面，
+	// 避免局域网下为了平滑额外牺牲操作响应。
 	type heldPacket struct {
 		packet pipe.Packet
 		due    time.Time
@@ -360,11 +439,138 @@ func (s *Session) play(ctx context.Context, packets <-chan pipe.Packet, in io.Wr
 		stopTimer()
 		jitter, lastArrival, nextDue = 0, time.Time{}, time.Time{}
 	}
+	// Video decode/presentation must not sit in front of input forwarding.
+	// CrossDesk keeps its input worker independent from the render loop; do the
+	// same here and serialize only the small framed writes to the receiver pipe.
+	var pipeWriteMu sync.Mutex
+	writePipe := func(kind byte, data []byte) error {
+		pipeWriteMu.Lock()
+		defer pipeWriteMu.Unlock()
+		return pipe.Write(in, kind, data)
+	}
+	sendInput := func(data []byte) error {
+		if !control {
+			return nil
+		}
+		return writePipe(pipe.Input, data)
+	}
+	inputErr := make(chan error, 1)
+	var inputStop, inputDone chan struct{}
+	if control {
+		inputStop, inputDone = make(chan struct{}), make(chan struct{})
+		go func() {
+			defer close(inputDone)
+			urgent, motion := s.Urgent, s.Input
+			send := func(data []byte) bool {
+				if len(data) == 0 {
+					return true
+				}
+				if err := sendInput(data); err != nil {
+					select {
+					case inputErr <- err:
+					default:
+					}
+					return false
+				}
+				return true
+			}
+			for {
+				// Give button/key/release packets a chance before reading the
+				// best-effort motion stream. This is the same edge-priority rule
+				// used by the receiver and prevents a move burst from delaying a
+				// click.
+				if urgent != nil {
+					select {
+					case <-inputStop:
+						return
+					case <-ctx.Done():
+						return
+					case data, ok := <-urgent:
+						if !ok {
+							urgent = nil
+							continue
+						}
+						if !send(data) {
+							return
+						}
+						continue
+					default:
+					}
+				}
+				if urgent == nil && motion == nil {
+					return
+				}
+				select {
+				case <-inputStop:
+					return
+				case <-ctx.Done():
+					return
+				case data, ok := <-urgent:
+					if !ok {
+						urgent = nil
+						continue
+					}
+					if !send(data) {
+						return
+					}
+				case data, ok := <-motion:
+					if !ok {
+						motion = nil
+						continue
+					}
+					if len(data) == 0 || data[0] != 1 {
+						if !send(data) {
+							return
+						}
+						continue
+					}
+					// A caller using a larger compatibility channel may still have
+					// several moves queued. Keep the newest absolute endpoint and
+					// discard stale endpoints before writing to the pipe.
+					for {
+						select {
+						case next, ok := <-motion:
+							if !ok {
+								motion = nil
+								if !send(data) {
+									return
+								}
+								break
+							}
+							if len(next) > 0 && next[0] == 1 {
+								data = next
+								continue
+							}
+							if !send(data) || !send(next) {
+								return
+							}
+							break
+						default:
+							if !send(data) {
+								return
+							}
+							break
+						}
+						break
+					}
+				}
+			}
+		}()
+		defer func() {
+			close(inputStop)
+			select {
+			case <-inputDone:
+			case <-time.After(200 * time.Millisecond):
+			}
+		}()
+	}
 	for {
 		var packet pipe.Packet
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case err := <-inputErr:
+			return err
 		case req := <-s.Clip:
 			if s.allowClip && control {
 				if err = transfer.Start(ctx, req, write); err != nil {
@@ -376,6 +582,13 @@ func (s *Session) play(ctx context.Context, packets <-chan pipe.Packet, in io.Wr
 			transfer.TextOnly = !prefs.AllowFiles
 			if err = write(remote.Message{Type: "prefs", Privacy: prefs.Privacy, LockAfter: prefs.LockAfter}); err != nil {
 				return err
+			}
+			continue
+		case req := <-s.DisplayRequests:
+			if req.Type == "screens" || req.Type == "screen-switch" || req.Type == "virtual-add" || req.Type == "virtual-resize" || req.Type == "virtual-remove" {
+				if err = write(req); err != nil {
+					return err
+				}
 			}
 			continue
 		case m, ok := <-transfer.Out:
@@ -397,6 +610,18 @@ func (s *Session) play(ctx context.Context, packets <-chan pipe.Packet, in io.Wr
 			if msg.Type == "codec-error" {
 				return fmt.Errorf("被控端 %s 编码失败，请检查 FFmpeg 或更换编码", q.Codec)
 			}
+			if msg.Type == "power-ok" || msg.Type == "power-failed" {
+				continue
+			}
+			if msg.Type == "screens" || msg.Type == "screen-switched" || msg.Type == "virtual-added" || msg.Type == "virtual-updated" || msg.Type == "virtual-removed" || msg.Type == "screen-error" {
+				if s.Displays != nil {
+					s.Displays(msg.Type, msg)
+				}
+				continue
+			}
+			if msg.Type == "screen-answer" || msg.Type == "screen-closed" {
+				continue
+			}
 			if msg.Type != "pong" {
 				if !control || !s.allowClip || s.ClipDone == nil {
 					return errors.New("剪贴板未授权")
@@ -409,19 +634,19 @@ func (s *Session) play(ctx context.Context, packets <-chan pipe.Packet, in io.Wr
 		case <-ack:
 			posted = false
 			continue
+		case action := <-s.Power:
+			if control && (action == "restart" || action == "shutdown") {
+				if err = write(remote.Message{Type: "power", Power: action}); err != nil {
+					return err
+				}
+			}
+			continue
 		case <-keep.C:
 			if w == 0 && time.Since(start) > 12*time.Second {
 				return errors.New("未收到画面，请检查电脑的 UDP 防火墙和显示器")
 			}
 			if err = write(remote.Message{Type: "ping"}); err != nil {
 				return err
-			}
-			continue
-		case p := <-s.Input:
-			if control {
-				if err = pipe.Write(in, pipe.Input, p); err != nil {
-					return err
-				}
 			}
 			continue
 		case next := <-s.Change:
@@ -471,6 +696,22 @@ func (s *Session) play(ctx context.Context, packets <-chan pipe.Packet, in io.Wr
 				return errors.New("媒体接收进程已断开")
 			}
 			switch p.Kind {
+			case pipe.Cursor:
+				if len(p.Data) >= 2 {
+					switch p.Data[0] {
+					case 0x10:
+						cursorEmbedded = p.Data[1] != 0
+					case 0x11:
+						n := int(p.Data[1])
+						if len(p.Data) >= 2+n {
+							cursorShape = string(p.Data[2 : 2+n])
+						}
+					}
+					if s.Cursor != nil {
+						s.Cursor(cursorShape, cursorEmbedded)
+					}
+				}
+				continue
 			case pipe.Stats:
 				var stats pipe.Counters
 				if json.Unmarshal(p.Data, &stats) != nil {
@@ -495,11 +736,11 @@ func (s *Session) play(ctx context.Context, packets <-chan pipe.Packet, in io.Wr
 				}
 				lastArrival = now
 				delay := jitter * 2
-				if delay > 30*time.Millisecond {
-					delay = 30 * time.Millisecond
+				if delay > 15*time.Millisecond {
+					delay = 15 * time.Millisecond
 				}
 				delay = delay / time.Millisecond * time.Millisecond
-				if delay < 2*time.Millisecond {
+				if delay < 4*time.Millisecond {
 					delay = 0
 				}
 				if p.Kind == pipe.KeyFrame {
@@ -517,7 +758,7 @@ func (s *Session) play(ctx context.Context, packets <-chan pipe.Packet, in io.Wr
 					held = held[:0]
 					stopTimer()
 					resetJitter()
-					if err := pipe.Write(in, pipe.Refresh, []byte{1}); err != nil {
+					if err := writePipe(pipe.Refresh, []byte{1}); err != nil {
 						return err
 					}
 					continue
@@ -548,7 +789,7 @@ func (s *Session) play(ctx context.Context, packets <-chan pipe.Packet, in io.Wr
 			return fmt.Errorf("安卓 %s 解码失败 (%w)", q.Codec, err)
 		}
 		if dim < 0 {
-			if err := pipe.Write(in, pipe.Refresh, []byte{1}); err != nil {
+			if err := writePipe(pipe.Refresh, []byte{1}); err != nil {
 				return err
 			}
 			continue

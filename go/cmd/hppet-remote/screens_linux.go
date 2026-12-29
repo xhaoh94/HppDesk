@@ -25,25 +25,41 @@ func canExtend() bool {
 	screens := localScreens()
 	return len(screens) == 1 && screens[0].Name == "Virtual-1"
 }
-func createExtension(q remote.Quality) (remote.Screen, func() error, error) {
-	var zero remote.Screen
+
+func extensionReady(owned []uint32) bool { return len(owned) == 0 && canExtend() }
+
+// extensionModes 对应 vmware-display.py 白名单中的模式，避免界面提供虚拟机扩展屏
+// 服务不接受的分辨率。
+func extensionModes() []remote.ScreenMode {
+	return []remote.ScreenMode{
+		{Width: 1280, Height: 720},
+		{Width: 1920, Height: 1080},
+		{Width: 2560, Height: 1440},
+		{Width: 3840, Height: 2160},
+	}
+}
+
+func createExtension(width, height int) (*extensionHandle, error) {
+	if width <= 0 || height <= 0 {
+		width, height = 1920, 1080
+	}
 	before := localScreens()
 	if len(before) != 1 || before[0].Name != "Virtual-1" {
-		return zero, nil, errors.New("VMware 扩展模式要求初始只有 Virtual-1")
+		return nil, errors.New("VMware 扩展模式要求初始只有 Virtual-1")
 	}
 	c, err := net.DialTimeout("unix", displaySocket(), time.Second)
 	if err != nil {
-		return zero, nil, errors.New("VMware 虚拟显示服务不可用")
+		return nil, errors.New("VMware 虚拟显示服务不可用")
 	}
 	c.SetDeadline(time.Now().Add(3 * time.Second))
 	var status [1]byte
-	if _, err = fmt.Fprintf(c, "%d %d %d %d\n", before[0].Width, before[0].Height, q.Width, q.Height); err != nil {
+	if _, err = fmt.Fprintf(c, "%d %d %d %d\n", before[0].Width, before[0].Height, width, height); err != nil {
 		c.Close()
-		return zero, nil, err
+		return nil, err
 	}
 	if _, err = c.Read(status[:]); err != nil || status[0] != '1' {
 		c.Close()
-		return zero, nil, errors.New("VMware 无法新增扩展屏")
+		return nil, errors.New("VMware 无法新增扩展屏")
 	}
 	remove := func() error {
 		defer c.Close()
@@ -60,10 +76,10 @@ func createExtension(q remote.Quality) (remote.Screen, func() error, error) {
 		time.Sleep(100 * time.Millisecond)
 		for _, s := range localScreens() {
 			if s.Name == "Virtual-2" && s.ID != before[0].ID && s.Virtual {
-				return s, remove, nil
+				return &extensionHandle{screen: s, remove: remove}, nil
 			}
 		}
 	}
 	_ = remove()
-	return zero, nil, errors.New("桌面未启用 VMware 扩展屏")
+	return nil, errors.New("桌面未启用 VMware 扩展屏")
 }

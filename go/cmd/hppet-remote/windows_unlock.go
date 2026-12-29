@@ -44,9 +44,8 @@ const (
 )
 
 var (
-	procCryptProtectMemory   = windows.NewLazySystemDLL("advapi32.dll").NewProc("CryptProtectMemory")
-	procCryptUnprotectMemory = windows.NewLazySystemDLL("advapi32.dll").NewProc("CryptUnprotectMemory")
-	procSecureZeroMemory     = windows.NewLazySystemDLL("kernel32.dll").NewProc("RtlSecureZeroMemory")
+	procCryptProtectMemory   = windows.NewLazySystemDLL("crypt32.dll").NewProc("CryptProtectMemory")
+	procCryptUnprotectMemory = windows.NewLazySystemDLL("crypt32.dll").NewProc("CryptUnprotectMemory")
 	procGetTickCount64       = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetTickCount64")
 )
 
@@ -57,11 +56,13 @@ type windowsUnlockHandoff struct {
 	issued uint64
 }
 
+// secureZero 清除敏感内存。RtlSecureZeroMemory 并非 kernel32/ntdll 的导出
+// 函数（它只是头文件内联宏），直接取过程地址会在首次调用时 panic；改用 Go 的
+// clear 内建函数并禁止内联，确保清零不会被优化掉。
+//
+//go:noinline
 func secureZero(value []byte) {
-	if len(value) == 0 {
-		return
-	}
-	_, _, _ = procSecureZeroMemory.Call(uintptr(unsafe.Pointer(&value[0])), uintptr(len(value)))
+	clear(value)
 }
 
 func windowsTickCount64() uint64 {
@@ -108,7 +109,36 @@ func closeWindowsUnlockHandoff(h *windowsUnlockHandoff) {
 	}
 }
 
+// wtsProcessInfo 对应 WTS_PROCESS_INFOW。WTSEnumerateProcessesW 能读到
+// LogonUI 这类受保护进程的会话号；而 ProcessIdToSessionId 对受保护进程
+// 返回拒绝访问（Windows 11 实测）。
+type wtsProcessInfo struct {
+	SessionID   uint32
+	ProcessID   uint32
+	ProcessName *uint16
+	UserSID     uintptr
+}
+
 func findWindowsLogonUI(session uint32) uint32 {
+	dll := windows.NewLazySystemDLL("wtsapi32.dll")
+	enumerate := dll.NewProc("WTSEnumerateProcessesW")
+	free := dll.NewProc("WTSFreeMemory")
+	var list uintptr
+	var count uint32
+	if r, _, _ := enumerate.Call(0, 0, 1, uintptr(unsafe.Pointer(&list)), uintptr(unsafe.Pointer(&count))); r != 0 && list != 0 {
+		defer free.Call(list)
+		size := unsafe.Sizeof(wtsProcessInfo{})
+		for i := uint32(0); i < count; i++ {
+			info := (*wtsProcessInfo)(unsafe.Pointer(list + uintptr(i)*size))
+			if info.SessionID != session || info.ProcessName == nil {
+				continue
+			}
+			if strings.EqualFold(windows.UTF16PtrToString(info.ProcessName), "LogonUI.exe") {
+				return info.ProcessID
+			}
+		}
+	}
+	// 退回工具快照；旧系统上 ProcessIdToSessionId 仍适用于普通权限进程。
 	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
 		return 0

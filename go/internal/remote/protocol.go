@@ -6,8 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strings"
 )
@@ -15,16 +15,6 @@ import (
 const Port = 17444
 
 const CanView = Available
-
-var sourceVersion = regexp.MustCompile("^[0-9]{1,6}[.][0-9]{1,6}[.][0-9]{1,6}$")
-
-// HostSourceURL accepts only a release version, never a URL supplied by a peer.
-func HostSourceURL(version string) string {
-	if !sourceVersion.MatchString(version) {
-		return ""
-	}
-	return "https://github.com/xhaoh94/hppet/releases/download/app-v" + version + "/hppet-remote-source-" + version + ".zip"
-}
 
 // 与 TailRTC 中的枚举对应。每次连接只协商一种编码。
 type Codec uint8
@@ -104,6 +94,17 @@ type DevicePrefs struct {
 	Platform string  `json:"platform,omitempty"`
 	Quality  Quality `json:"quality,omitzero"`
 	Password string  `json:"password,omitempty"`
+	// WakeMAC 与 WakeIP 是控制端保存的远程开机目标。WakeRelayIP 非空时
+	// 由该组网节点代为发送唤醒包，留空表示由控制端本机发送。
+	WakeMAC     string `json:"wakeMac,omitempty"`
+	WakeIP      string `json:"wakeIp,omitempty"`
+	WakeRelayIP string `json:"wakeRelayIp,omitempty"`
+}
+
+// WakeAdapter 描述被控端的一块物理网卡，供控制端保存后发送网络唤醒包。
+type WakeAdapter struct {
+	MAC  string `json:"mac"`
+	IPv4 string `json:"ipv4"`
 }
 
 type Peer struct{ ID, IP, Name string }
@@ -135,6 +136,7 @@ type Command struct {
 	Request                               uint64
 	Control                               bool
 	Clipboard, Privacy, LockAfter, Unlock bool
+	KeepAwake                             bool
 	DeviceKey, Route                      string
 	DevicePassword                        string
 	Clip                                  *LocalClip
@@ -151,6 +153,8 @@ type Event struct {
 	DevicePassword string
 	ClearPassword  bool
 	Clip           *LocalClip
+	// Wake 是成功会话中被控端上报的本机物理网卡信息（固定数组保持 Event 可比较）。
+	Wake [8]WakeAdapter
 }
 
 // Screen identifies one attached output. Only the host resolves IDs to a capture target.
@@ -161,13 +165,76 @@ type Screen struct {
 	Height  int    `json:"height"`
 	Primary bool   `json:"primary,omitempty"`
 	Virtual bool   `json:"virtual,omitempty"`
+	// Managed 表示这是本次远程会话创建并管理的虚拟桌面，可单独调整分辨率。
+	Managed bool `json:"managed,omitempty"`
+	// CanRemove 表示可移除；虚拟显示器驱动按创建顺序倒序移除，仅最后创建的桌面可移除。
+	CanRemove bool `json:"canRemove,omitempty"`
+}
+
+// ScreenMode 是虚拟桌面支持的分辨率。
+type ScreenMode struct {
+	Width  int `json:"width"`
+	Height int `json:"height"`
+}
+
+func (m ScreenMode) Valid() bool {
+	return m.Width >= 640 && m.Width <= 7680 && m.Height >= 480 && m.Height <= 4320
+}
+
+// DefaultVirtualModes 是常见虚拟显示驱动支持的标准分辨率，
+// 用于宿主未上报模式列表时作为回退。
+func DefaultVirtualModes() []ScreenMode {
+	return []ScreenMode{
+		{1024, 768}, {1360, 768}, {1440, 900}, {1600, 900}, {1600, 1200},
+		{1920, 1080}, {1920, 1200}, {2560, 1440}, {3840, 2160},
+	}
+}
+
+// AdaptiveScreenMode 按控制端分辨率挑选最接近的虚拟桌面分辨率；
+// 虚拟显示器驱动只有固定模式时，用于“自适应”选项。
+func AdaptiveScreenMode(modes []ScreenMode, controlWidth, controlHeight int) ScreenMode {
+	if len(modes) == 0 {
+		modes = DefaultVirtualModes()
+	}
+	if controlWidth < 1 || controlHeight < 1 {
+		return modes[0]
+	}
+	cw, ch := controlWidth, controlHeight
+	if cw < ch {
+		cw, ch = ch, cw
+	}
+	best := modes[0]
+	bestScore := math.MaxFloat64
+	for _, m := range modes {
+		if !m.Valid() {
+			continue
+		}
+		mw, mh := m.Width, m.Height
+		if mw < mh {
+			mw, mh = mh, mw
+		}
+		if mw == cw && mh == ch {
+			return m
+		}
+		dl := float64(mw-cw) / float64(cw)
+		ds := float64(mh-ch) / float64(ch)
+		score := dl*dl + ds*ds
+		if score < bestScore {
+			best, bestScore = m, score
+		}
+	}
+	return best
 }
 
 const MaxScreens = 8
 
+// MaxVirtuals 是单次会话可创建的临时虚拟桌面上限。
+const MaxVirtuals = 4
+
 type DisplayList struct {
-	Screens   []Screen `json:"screens"`
-	CanExtend bool     `json:"canExtend,omitempty"`
+	Screens   []Screen     `json:"screens"`
+	CanExtend bool         `json:"canExtend,omitempty"`
+	Modes     []ScreenMode `json:"modes,omitempty"`
 }
 
 func (d *DisplayList) Valid() bool {
@@ -186,19 +253,29 @@ func (d *DisplayList) Valid() bool {
 
 // Wire messages are newline-delimited, bounded, and scoped to a single TLS connection.
 type Message struct {
-	Displays  *DisplayList `json:"displays,omitempty"`
-	ScreenID  uint32       `json:"screenId,omitempty"`
-	StreamID  uint32       `json:"streamId,omitempty"`
-	Extend    bool         `json:"extend,omitempty"`
-	Reason    string       `json:"reason,omitempty"`
-	Version   string       `json:"version,omitempty"`
-	Proof     []byte       `json:"proof,omitempty"`
-	Type      string       `json:"type"`
-	SDP       string       `json:"sdp,omitempty"`
-	Quality   Quality      `json:"quality,omitzero"`
-	Control   bool         `json:"control,omitempty"`
-	Platform  string       `json:"platform,omitempty"`
-	Clipboard bool         `json:"clipboard,omitempty"`
+	Displays     *DisplayList `json:"displays,omitempty"`
+	ScreenID     uint32       `json:"screenId,omitempty"`
+	ActiveScreen uint32       `json:"activeScreen,omitempty"`
+	StreamID     uint32       `json:"streamId,omitempty"`
+	Width        int          `json:"width,omitempty"`
+	Height       int          `json:"height,omitempty"`
+	Extend       bool         `json:"extend,omitempty"`
+	Reason       string       `json:"reason,omitempty"`
+	Version      string       `json:"version,omitempty"`
+	Proof        []byte       `json:"proof,omitempty"`
+	Type         string       `json:"type"`
+	SDP          string       `json:"sdp,omitempty"`
+	Quality      Quality      `json:"quality,omitzero"`
+	Control      bool         `json:"control,omitempty"`
+	Platform     string       `json:"platform,omitempty"`
+	// ShowCursor 为 false 时宿主不把系统指针嵌入视频，由控制端本地绘制指针，
+	// 消除视频帧队列造成的光标延迟（缺省 true 以兼容桌面查看端）。
+	ShowCursor *bool `json:"showCursor,omitempty"`
+	// LANIPs 是主机应答中上报的局域网 IPv4，供控制端优先直连局域网降延迟。
+	LANIPs []string `json:"lanIps,omitempty"`
+	// PeerIP 是主机探测时实际看到的连接来源 IPv4，用于控制端确认局域网直连未被 NAT 改写。
+	PeerIP    string `json:"peerIp,omitempty"`
+	Clipboard bool   `json:"clipboard,omitempty"`
 	// 被控端在 answer 中声明当前桌面环境支持的会话设置。
 	PrivacySupported   bool `json:"privacySupported,omitempty"`
 	LockAfterSupported bool `json:"lockAfterSupported,omitempty"`
@@ -211,6 +288,13 @@ type Message struct {
 	Account        string     `json:"account,omitempty"`
 	TextOnly       bool       `json:"textOnly,omitempty"`
 	Block          *ClipBlock `json:"block,omitempty"`
+	// Wake 是 answer 中上报的物理网卡信息；WakeMAC/WakeIP 是经密码认证后
+	// 请求被控端或组网中继节点代发唤醒包的目标。
+	Wake    []WakeAdapter `json:"wake,omitempty"`
+	WakeMAC string        `json:"wakeMac,omitempty"`
+	WakeIP  string        `json:"wakeIp,omitempty"`
+	// Power 是已授权会话请求的电源动作：restart 或 shutdown。
+	Power string `json:"power,omitempty"`
 }
 
 type Reader struct{ *bufio.Reader }
@@ -222,8 +306,42 @@ func (r Reader) Next() (Message, error) {
 	if err != nil {
 		return msg, err
 	}
-	if err = json.Unmarshal(b, &msg); err != nil || msg.Type == "" || len(msg.Proof) > 1024 || len(msg.SDP) > 16384 || strings.ContainsRune(msg.SDP, 0) {
+	if err = json.Unmarshal(b, &msg); err != nil || msg.Type == "" || len(msg.Proof) > 1024 || len(msg.SDP) > 16384 || len(msg.PeerIP) > 64 || strings.ContainsRune(msg.SDP, 0) {
 		return Message{}, errors.New("远程端返回了无效的会话数据")
 	}
+	if !msg.validLANIPs() {
+		return Message{}, errors.New("远程端返回了无效的局域网地址")
+	}
+	if !msg.validWake() {
+		return Message{}, errors.New("远程端返回了无效的唤醒数据")
+	}
 	return msg, nil
+}
+
+// validLANIPs 限制主机上报的局域网 IPv4 候选数量与格式。
+func (m Message) validLANIPs() bool {
+	if len(m.LANIPs) > 8 {
+		return false
+	}
+	for _, s := range m.LANIPs {
+		a, err := netip.ParseAddr(s)
+		if err != nil || !a.Is4() || !a.IsPrivate() {
+			return false
+		}
+	}
+	return true
+}
+
+// validWake 限制中途消息里携带的唤醒字段：answer 最多上报 8 块网卡，
+// 请求字段则必须是规范化前的 MAC 与私有 IPv4。
+func (m Message) validWake() bool {
+	if len(m.Wake) > 8 || len(m.WakeMAC) > 32 || len(m.WakeIP) > 64 || len(m.Power) > 16 {
+		return false
+	}
+	for _, a := range m.Wake {
+		if _, ok := NormalizeMAC(a.MAC); !ok || IPv4(a.IPv4) == "" {
+			return false
+		}
+	}
+	return true
 }

@@ -44,20 +44,9 @@ func TestPasswordInput(t *testing.T) {
 	}
 }
 
-func TestHostSourceURL(t *testing.T) {
-	if got := HostSourceURL("0.3.1"); got != "https://github.com/xhaoh94/hppet/releases/download/app-v0.3.1/hppet-remote-source-0.3.1.zip" {
-		t.Fatal(got)
-	}
-	for _, version := range []string{"", "v0.3.1", "1.2.3/../file", "https://example.org", "1.2.3\n"} {
-		if HostSourceURL(version) != "" {
-			t.Fatalf("accepted invalid version %q", version)
-		}
-	}
-}
-
 func TestLAN(t *testing.T) {
-	broad := LAN{"Ethernet", 1, netip.MustParsePrefix("10.0.0.1/8")}
-	narrow := LAN{"Wi-Fi", 2, netip.MustParsePrefix("10.1.1.2/24")}
+	broad := LAN{Name: "Ethernet", Index: 1, Prefix: netip.MustParsePrefix("10.0.0.1/8")}
+	narrow := LAN{Name: "Wi-Fi", Index: 2, Prefix: netip.MustParsePrefix("10.1.1.2/24")}
 	for _, ip := range []string{"10.1.1.2", "10.1.1.0", "10.1.1.255", "10.1.2.1", "8.8.8.8", "::1", "::ffff:10.1.1.4", "10.1.1.3/24", "10.1.1.3:17444", "localhost", ""} {
 		if narrow.Allows(ip) {
 			t.Errorf("unexpected peer %q", ip)

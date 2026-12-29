@@ -1,12 +1,19 @@
 {
-  "name": "hppdesk",
+  "name": "HppDesk",
   "slug": "hppet",
-  "identifier": "com.ylk.hppet",
+  "identifier": "com.hplusplus.hppdesk",
   "version": "0.3.4",
   "windows": {
-    "displayName": "hppdesk",
-    "installDirName": "hppet",
+    "displayName": "HppDesk",
+    "installDirName": "HppDesk",
     "installerInclude": "build/windows/installer.nsh"
+  },
+  "linux": {
+    "depends": {
+      "arch": [
+        "x264"
+      ]
+    }
   },
   "android": {
     "minSdk": 26,

@@ -88,7 +88,12 @@ int main(int argc,char **){
     }
     printf("host ICE/DTLS/SCTP/DC %d/%d/%d/%d viewer %d/%d/%d/%d\n",a.ice_connected,a.dtls_connected,a.sctp_connected,a.datachannel_open,b.ice_connected,b.dtls_connected,b.sctp_connected,b.datachannel_open);
     CHECK(a.datachannel_open && b.datachannel_open);
-    CHECK(tailrtc_send_datachannel_binary(viewer,moveMouse,sizeof(moveMouse))>=0);
+    int motionRc=-2;
+    for(int i=0;i<100 && motionRc<0;i++){
+        motionRc=tailrtc_send_datachannel_motion_binary(viewer,moveMouse,sizeof(moveMouse));
+        if(motionRc<0) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    CHECK(motionRc>=0);
     tailrtc_video_frame_t frame{};
     frame.data=picture.data(); frame.len=picture.size(); frame.rtp_timestamp_90khz=90000; frame.is_keyframe=1;
     CHECK(tailrtc_send_video_frame_ex(host,&frame)>1);

@@ -36,10 +36,10 @@ Windows 和 Linux 控制端均可通过主窗口顶部的显示器图标，分�
 
 ## 重建
 
-在完整仓库中执行 `bash remote/linux/build-dev.sh`，使用 go/go.mod 指定的 Go、CMake 3.22+、C11 工具链、Wayland 开发包及 wayland-scanner、Python 3.11+、curl、tar 和 bzip2。默认构建 Linux Dev 主程序与远程进程，输出到 target/remote-linux/hppet-dev-linux-amd64。使用安装目录的 hppet-remote-source.zip 重建独立远程组件时，解压后在根目录运行 `bash remote/linux/build-dev.sh --worker-only`。
+在完整仓库中执行 `bash remote/linux/build-dev.sh`，使用 go/go.mod 指定的 Go、CMake 3.22+、C11 工具链、Wayland 开发包及 wayland-scanner、Python 3.11+、curl、tar 和 bzip2。默认构建 Linux Dev 主程序与远程进程，输出到 target/remote-linux/hppet-dev-linux-amd64。仅重建远程组件时在仓库根目录运行 `bash remote/linux/build-dev.sh --worker-only`。
 
 在图形桌面中设置环境变量 `HPPET_TEST_WAYLAND=1` 再执行构建脚本，可额外检查当前会话、虚拟键鼠协议和编码器可用性。此检查只枚举能力，不采集画面或发送输入。
 
 本机回环测试可使用 [屏幕与窗口测试说明](../README.md#本机回环测试) 中的环境变量。Linux 下使用 `-tags hppet_remote` 和构建脚本中的原生库搜索路径，无需指定 Windows 媒体 DLL。
 
-远程组件以 GNU AGPL v3.0 提供。Linux 软件编码、像素转换、键盘布局、DOM 码映射和 Wayland 协议 XML 取自 TailRemote 的 f35f2523b973c085f096e1505306072e11428e99，保留各自授权。hppet 在 2026-12-23 提取键位映射并增加 Wayland 采集、输入、会话隔离与 TailRTC 对接。主程序和 IPC 接口沿用 MIT。此包仅供本地开发，向其他用户提供网络访问前应按 [许可说明](../README.md) 提供对应源码。
+本项目整体按 [GNU AGPL v3.0](../../LICENSE)（AGPL-3.0-only）许可。Linux 软件编码、像素转换、键盘布局、DOM 码映射和 Wayland 协议 XML 取自 TailRemote 的 f35f2523b973c085f096e1505306072e11428e99，保留各自授权。hppet 在 2026-12-23 提取键位映射并增加 Wayland 采集、输入、会话隔离与 TailRTC 对接。项目源码见 [HppDesk 仓库](https://github.com/xhaoh94/HppDesk) 对应版本，第三方许可见 [第三方声明](../../THIRD_PARTY_NOTICES.md)。

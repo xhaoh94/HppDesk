@@ -28,12 +28,6 @@ CGO_ENABLED=1 go build -tags hppet_remote -trimpath -o "$out/hppet-remote" ./cmd
 CGO_ENABLED=1 go test -count=1 -tags hppet_remote ./internal/remote ./cmd/hppet-remote
 if [[ ${1:-} == --worker-only ]]; then exit 0; fi
 version=$(python3 -c 'import json; print(json.load(open("mygo.json"))["version"])')
-CGO_ENABLED=0 go build -tags hppet_remote -ldflags "-X 'github.com/egoist/mygo.packageName=hppdesk Dev' -X github.com/egoist/mygo.packageVersion=$version -X github.com/egoist/mygo.packageIdentifier=com.ylk.hppet.dev" -o "$out/hppet-dev" .
-if [[ -d vendor ]]; then
-    rm -rf "$out/vendor"
-    cp -a vendor "$out/vendor"
-else
-    go mod vendor -o "$out/vendor"
-fi
+CGO_ENABLED=0 go build -tags hppet_remote -ldflags "-X 'github.com/egoist/mygo.packageName=HppDesk Dev' -X github.com/egoist/mygo.packageVersion=$version -X github.com/egoist/mygo.packageIdentifier=com.hplusplus.hppdesk.dev" -o "$out/hppet-dev" .
 cd ..
-python3 remote/linux/package.py "$out/vendor"
+python3 remote/linux/package.py

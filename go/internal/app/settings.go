@@ -9,7 +9,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"hppet/internal/core"
-	"hppet/internal/remote"
 )
 
 var settingsCardStyle = s.Of(styleCard, s.Padding(16), s.Gap(12))
@@ -22,11 +21,6 @@ func (a *App) settingsPage() {
 			})
 			ui.Dynamic(a.startupSettings)
 			ui.Dynamic(a.appearanceAndUpdates)
-			if remote.Available && !a.isAndroid() {
-				ui.Text("远程组件基于 TailRemote（AGPL-3.0），源码见安装目录 hppet-remote-source.zip").Style(fieldLabel, s.Width(s.Fill), s.TextAlign(s.Center))
-			}
-			ui.Text("hppdesk · Go + mygo · 内核 EasyTier（LGPL-3.0）").
-				Style(s.Of(s.Width(s.Fill), s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.TextAlign(s.Center), s.PaddingTop(8)))
 		})
 	})
 }

@@ -427,6 +427,7 @@ void tailrtc_rtcp_parse_compound(const uint8_t *pkt,
 
 /* ---- Pure C11 SCTP-over-DTLS (RFC 4960/8261) + DCEP (RFC 8832) ---- */
 #define TAILRTC_SCTP_MAX_MSG_SIZE 262144u
+#define TAILRTC_SCTP_MOTION_MAX_PAYLOAD 1024u
 
 typedef struct tailrtc_sctp_s tailrtc_sctp_t;
 
@@ -456,6 +457,7 @@ void tailrtc_sctp_tick(tailrtc_sctp_t *sctp, uint64_t now_ms);
 /* Thread-safe enqueue for user DataChannel messages (drains on I/O thread). */
 int tailrtc_sctp_enqueue_text(tailrtc_sctp_t *sctp, const char *utf8, size_t len);
 int tailrtc_sctp_enqueue_binary(tailrtc_sctp_t *sctp, const uint8_t *data, size_t len);
+int tailrtc_sctp_enqueue_motion(tailrtc_sctp_t *sctp, const uint8_t *data, size_t len);
 
 /* Direct I/O-thread send of a message on a specific stream/PPID (used for DCEP & tests). */
 int tailrtc_sctp_send_message(tailrtc_sctp_t *sctp,

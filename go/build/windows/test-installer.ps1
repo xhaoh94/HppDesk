@@ -12,7 +12,7 @@ $temp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
 $base = Join-Path $temp $id
 $reg = "Software\$id"
 $regPath = "HKCU:\$reg\Uninstall"
-$current = "$regPath\com.ylk.hppet"
+$current = "$regPath\com.hplusplus.hppdesk"
 $old = "$regPath\hppet"
 $chosen = "$base\我选的 应用目录 & friends"
 $dup = "$base\local\Programs\hppet"
@@ -21,7 +21,7 @@ if ((Test-Path -LiteralPath $base) -or (Test-Path -LiteralPath "HKCU:\$reg")) { 
 function Clear-ProbeEntries {
     if ($id -notmatch '^HppetUpgradeTest[0-9a-f]{32}$' -or $reg -ne "Software\$id") { throw '测试注册表路径异常' }
     $root = [Microsoft.Win32.Registry]::CurrentUser
-    foreach ($entry in @("$reg\Uninstall\hppet", "$reg\Uninstall\com.ylk.hppet", "$reg\Uninstall", $reg)) {
+    foreach ($entry in @("$reg\Uninstall\hppet", "$reg\Uninstall\com.hplusplus.hppdesk", "$reg\Uninstall", $reg)) {
         $root.DeleteSubKey($entry, $false) # 仅限指定的空子项
     }
 }
@@ -49,8 +49,8 @@ func main() {
 '@ | Set-Content -LiteralPath "$base\mock.go" -Encoding utf8
     go build -ldflags '-H=windowsgui' -o "$base\hppdesk.exe" "$base\mock.go"
     if ($LASTEXITCODE) { throw '无法编译假程序' }
-    foreach ($name in 'icon.png','icon-32.png','hppet-remote.exe','hppet-media.dll','hppet-remote-source.zip') { Set-Content -LiteralPath "$base\$name" -Value 'test' }
-    @('hppet-media.dll','hppet-remote-source.zip','hppet-remote.exe','hppdesk.exe','icon-32.png','icon.png') | Set-Content -LiteralPath "$base\.mygo-files" -Encoding ascii
+    foreach ($name in 'icon.png','icon-32.png','hppet-remote.exe','hppet-media.dll') { Set-Content -LiteralPath "$base\$name" -Value 'test' }
+    @('hppet-media.dll','hppet-remote.exe','hppdesk.exe','icon-32.png','icon.png') | Set-Content -LiteralPath "$base\.mygo-files" -Encoding ascii
     @'
 package main
 import ("os"; "testing"; "path/filepath")
@@ -61,7 +61,7 @@ func TestHppetInstallerTemplate(t *testing.T) {
     c, err := loadConfig(string(project))
     if err != nil { t.Fatal(err) }
     files := ""
-    for _, file := range []string{"hppdesk.exe", "icon-32.png", "icon.png", "hppet-remote.exe", "hppet-media.dll", "hppet-remote-source.zip", ".mygo-files"} {
+    for _, file := range []string{"hppdesk.exe", "icon-32.png", "icon.png", "hppet-remote.exe", "hppet-media.dll", ".mygo-files"} {
         files += "  File " + nsisString(filepath.Join(dir, file)) + "\n"
     }
     s, err := installerScript(c, filepath.Join(dir,"hppet-setup-probe.exe"), "hppdesk.exe", files, "", "")
@@ -136,7 +136,7 @@ function Uninstall-Probe($path) {
     $proc = Start-Process -FilePath "$path\Uninstall.exe" -ArgumentList '/S' -WindowStyle Hidden -PassThru
     if (!$proc.WaitForExit(30000)) { throw '卸载器超时' }
     Wait-Probe { !(Test-Path -LiteralPath $current) -and !(Test-Path -LiteralPath "$path\hppdesk.exe") }
-    foreach ($name in 'hppet-remote.exe','hppet-media.dll','hppet-remote-source.zip') {
+    foreach ($name in 'hppet-remote.exe','hppet-media.dll') {
         Assert-Probe (!(Test-Path -LiteralPath "$path\$name")) "卸载清除 $name"
     }
     Assert-Probe ((Get-Content -LiteralPath "$path\called.log") -eq '--remove-autostart') '卸载时清理本安装的自启'
@@ -175,7 +175,7 @@ try {
         $link = $wsh.CreateShortcut("$base\$folder\hppdesk.lnk")
         Assert-Probe ($link.TargetPath -eq "$chosen\hppdesk.exe") "$folder 快捷方式指向原目录"
     }
-    foreach ($name in 'hppet-remote.exe','hppet-media.dll','hppet-remote-source.zip') {
+    foreach ($name in 'hppet-remote.exe','hppet-media.dll') {
         Assert-Probe ((Get-Content -LiteralPath "$chosen\$name") -eq 'test') "安装 $name"
         Set-Content -LiteralPath "$chosen\$name" -Value 'old'
     }
@@ -184,7 +184,7 @@ try {
     Assert-Probe ((Get-Content "$chosen\hppet-remote.exe") -eq 'old' -and (Get-Content "$chosen\hppet-media.dll") -eq 'old' -and
         (Test-Path "$chosen\hppdesk.exe") -and !(Get-ChildItem -LiteralPath $chosen -Filter '*.tmp')) '远程 DLL 占用时回滚主程序和远程组件'
     Invoke-UpgradeProbe -flags @('/P','/UPDATE')
-    foreach ($name in 'hppet-remote.exe','hppet-media.dll','hppet-remote-source.zip') {
+    foreach ($name in 'hppet-remote.exe','hppet-media.dll') {
         Assert-Probe ((Get-Content -LiteralPath "$chosen\$name") -eq 'test') "升级 $name"
     }
     Assert-Probe ((Get-Content "$chosen\called.log") -eq '--sync-autostart' -and (Get-ItemProperty $current).InstallLocation -eq $chosen) '0.3 重复升级时同步自启'

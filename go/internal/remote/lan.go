@@ -10,17 +10,29 @@ import (
 
 // LAN binds one explicitly chosen interface. Prefix preserves the local address
 // rather than just the network, so a DHCP change invalidates the permission.
+// All is the host-side "listen on every LAN interface" mode: no interface is
+// pinned and any private IPv4 peer is accepted from LAN.
 type LAN struct {
 	Name   string
 	Index  int
 	Prefix netip.Prefix
+	All    bool
 }
+
+// Enabled reports whether LAN mode is active (one pinned adapter or all LANs).
+func (l LAN) Enabled() bool { return l.All || l.Prefix.IsValid() }
 
 func (l LAN) IP() string { return l.Prefix.Addr().String() }
 func (l LAN) Allows(ip string) bool {
 	a, err := netip.ParseAddr(ip)
+	if err != nil || !a.Is4() || !a.IsPrivate() || a.IsLoopback() {
+		return false
+	}
+	if l.All {
+		return true
+	}
 	p := l.Prefix
-	if err != nil || !a.Is4() || !a.IsPrivate() || a == p.Addr() || !p.Contains(a) || p.Bits() < 8 || p.Bits() > 30 {
+	if a == p.Addr() || !p.Contains(a) || p.Bits() < 8 || p.Bits() > 30 {
 		return false
 	}
 	if a == p.Masked().Addr() {
@@ -45,7 +57,7 @@ func LANs(exclude string) []LAN {
 			if strings.Contains(strings.ToLower(i.Name), "easytier") {
 				continue
 			}
-			list = append(list, LAN{i.Name, i.Index, p})
+			list = append(list, LAN{Name: i.Name, Index: i.Index, Prefix: p})
 		}
 	}
 	// Prefer a physical interface in the picker, while keeping virtual LANs selectable.
@@ -62,7 +74,12 @@ func LANs(exclude string) []LAN {
 	return list
 }
 
-func (l LAN) Current() bool { return slices.Contains(LANs(""), l) }
+func (l LAN) Current() bool {
+	if l.All {
+		return len(LANs("")) > 0
+	}
+	return slices.Contains(LANs(""), l)
+}
 func MatchLAN(list []LAN, ip string) (LAN, bool) {
 	a, err := netip.ParseAddr(ip)
 	if err != nil || !a.Is4() || !a.IsPrivate() {

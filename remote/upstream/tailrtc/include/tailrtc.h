@@ -157,6 +157,17 @@ int tailrtc_renegotiate_offer(tailrtc_t *rtc,
 int tailrtc_send_datachannel(tailrtc_t *rtc, const char *utf8, size_t len);
 int tailrtc_send_datachannel_binary(tailrtc_t *rtc, const uint8_t *data, size_t len);
 
+/*
+ * Enqueues the newest binary pointer-motion packet on the dedicated
+ * reliable-unordered "mouse" DataChannel (normally SCTP stream 2). A newer
+ * packet replaces an older packet that has not reached the I/O thread yet;
+ * clicks, releases and keyboard messages must continue using the reliable
+ * ordered API above. Thread-safe.
+ * Returns 0 on success, -2 when the mouse channel is not open, or another
+ * negative value for invalid input/backpressure.
+ */
+int tailrtc_send_datachannel_motion_binary(tailrtc_t *rtc, const uint8_t *data, size_t len);
+
 #define TAILRTC_AUDIO_MAX_PAYLOAD 1200u
 
 /*

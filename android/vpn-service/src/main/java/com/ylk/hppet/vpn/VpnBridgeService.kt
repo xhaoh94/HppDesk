@@ -1,4 +1,4 @@
-package com.ylk.hppet.vpn
+package com.hplusplus.hppdesk.vpn
 
 import android.app.Service
 import android.content.Intent
@@ -27,8 +27,7 @@ class VpnBridgeService : Service() {
 
     companion object {
         private const val TAG = "hppet-vpn"
-        private const val MAIN_APP_PACKAGE = "com.ylk.hppet"
-        const val ACTION_START_PENDING = "com.ylk.hppet.vpn.action.START_PENDING"
+        const val ACTION_START_PENDING = "com.hplusplus.hppdesk.vpn.action.START_PENDING"
 
         @Volatile
         var instance: VpnBridgeService? = null
@@ -172,10 +171,7 @@ class VpnBridgeService : Service() {
         UninstallNotifications.show(this)
     }
 
-    private fun mainAppInstalled(): Boolean = runCatching {
-        packageManager.getPackageInfo(MAIN_APP_PACKAGE, 0)
-        true
-    }.getOrDefault(false)
+    private fun mainAppInstalled(): Boolean = MainAppIdentity.installed(this) != null
 
     private fun startPending() {
         val pending = pendingStart ?: return

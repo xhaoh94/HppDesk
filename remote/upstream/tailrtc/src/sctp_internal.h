@@ -40,6 +40,7 @@
 #define SCTP_PARAM_FORWARD_TSN_SUPPORTED 0xC000u
 
 #define SCTP_MAX_CHUNK_PAYLOAD 1024u
+#define SCTP_MOTION_BUF_CAP    TAILRTC_SCTP_MOTION_MAX_PAYLOAD
 #define SCTP_TX_WINDOW         512u
 #define SCTP_TX_MASK           (SCTP_TX_WINDOW - 1u)
 #define SCTP_RX_OOO_SLOTS      128u
@@ -130,6 +131,15 @@ struct tailrtc_sctp_s {
     _Atomic int established_atomic;
     _Atomic int dc_open_atomic;
     _Atomic uint16_t dc_stream_id_atomic;
+    _Atomic int dc_mouse_open_atomic;
+    _Atomic uint16_t dc_mouse_stream_id_atomic;
+
+    /* The motion channel is latest-value-wins and does not consume the
+     * reliable DataChannel descriptor or circular message buffer. */
+    uint8_t motion_buf[SCTP_MOTION_BUF_CAP];
+    size_t motion_len;
+    uint32_t motion_generation;
+    int motion_pending;
 
     /* Outbound in-flight chunk ring (I/O-thread-only) */
     sctp_tx_chunk_t tx_chunks[SCTP_TX_WINDOW];
@@ -210,7 +220,14 @@ int sctp_enqueue_chunks(tailrtc_sctp_t *sctp,
                         const uint8_t *data,
                         size_t len,
                         uint64_t now_ms);
+int sctp_enqueue_unordered_chunks(tailrtc_sctp_t *sctp,
+                                  uint16_t stream_id,
+                                  uint32_t ppid,
+                                  const uint8_t *data,
+                                  size_t len,
+                                  uint64_t now_ms);
 void sctp_drain_user_queue(tailrtc_sctp_t *sctp, uint64_t now_ms);
+void sctp_drain_motion(tailrtc_sctp_t *sctp, uint64_t now_ms);
 void sctp_handle_data(tailrtc_sctp_t *sctp,
                       uint8_t flags,
                       const uint8_t *body,

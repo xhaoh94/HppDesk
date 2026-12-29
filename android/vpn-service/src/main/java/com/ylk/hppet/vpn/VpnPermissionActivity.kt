@@ -1,4 +1,4 @@
-package com.ylk.hppet.vpn
+package com.hplusplus.hppdesk.vpn
 
 import android.Manifest
 import android.app.Activity
@@ -16,8 +16,7 @@ class VpnPermissionActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (foregroundConnect && (callingPackage != MAIN_PACKAGE ||
-                packageManager.checkSignatures(packageName, MAIN_PACKAGE) != PackageManager.SIGNATURE_MATCH)) {
+        if (foregroundConnect && !MainAppIdentity.isTrusted(this, callingPackage)) {
             fail("无法验证 VPN 请求来源")
             return
         }
@@ -108,8 +107,8 @@ class VpnPermissionActivity : Activity() {
 
     companion object {
         private const val TAG = "hppet-vpn"
-        private const val MAIN_PACKAGE = "com.ylk.hppet"
-        private const val ACTION_CONNECT = "com.ylk.hppet.vpn.action.CONNECT"
+
+        private const val ACTION_CONNECT = "com.hplusplus.hppdesk.vpn.action.CONNECT"
         private const val REQ_VPN_PERMISSION = 1001
         private const val REQ_NOTIFICATIONS = 1002
     }

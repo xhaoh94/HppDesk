@@ -14,7 +14,7 @@ typedef struct {
 } hp_picture;
 typedef struct {
     unsigned version;
-    void *(*create)(const char *local, const char *peer, int viewer, int control, int codec);
+    void *(*create)(const char *local, const char *peer, int viewer, int control, int codec, int showCursor);
     int (*signal)(void *, const char *remote, char *out, int capacity);
     int (*stream)(void *, int maxWidth, int maxHeight, int fps, int bps, uint32_t screen);
     int (*poll)(void *, hp_picture *, unsigned char *nv12, int cap, int gpu);

@@ -1,10 +1,10 @@
-# hppdesk
+# HppDesk
 
 EasyTier 组网客户端，使用 Go + [mygo](https://github.com/egoist/mygo) 编写，支持 Windows、Linux 与 Android。
 
-仓库：https://github.com/xhaoh94/hppet
+仓库：https://github.com/xhaoh94/HppDesk
 
-下载：[GitHub Releases](https://github.com/xhaoh94/hppet/releases)
+下载：[GitHub Releases](https://github.com/xhaoh94/HppDesk/releases)
 
 ## 功能
 
@@ -31,7 +31,7 @@ EasyTier 组网客户端，使用 Go + [mygo](https://github.com/egoist/mygo) �
 | EasyTier 组网 | 连接已启用加密和虚拟网卡的网络，打开「组网远程」开关 | 在「远程 → 组网」中点击「连接」，也可从组网页的节点卡片打开 |
 | 局域网直连 | 选择 Wi-Fi 或以太网对应的本机地址，打开「局域网访问」开关 | 在「远程 → IP 连接」输入被控端显示的 IPv4，点击「直接连接」。两端须在同一私有子网，无需加入组网 |
 
-远程页顶部可手动输入组网内设备或同一局域网设备的 IPv4 地址。若地址同时匹配两种网络，手动输入优先选择组网。打开远程页时，有访问记录就先显示「最近」，没有记录则显示「组网」。在「最近」中点击「连接」会使用上次的访问方式。组网记录只在原配置中匹配设备名和地址。
+远程页顶部可手动输入组网内设备或同一局域网设备的 IPv4 地址。若地址同时匹配两种网络，手动输入优先选择组网。打开远程页时，有访问记录就先显示「最近」；没有记录时，组网已连接则显示「组网」，组网未开启则显示「本机」。在「最近」中点击「连接」会使用上次的访问方式。组网记录只在原配置中匹配设备名和地址。
 
 查看端输入被控端设置的密码，验证成功后自动连接，无需被控端现场确认。取消「允许键鼠控制」后仅能观看。远程访问密码需在重连时重新输入。请使用专用的高强度密码，仅交给可信人员。
 
@@ -50,7 +50,21 @@ EasyTier 组网客户端，使用 Go + [mygo](https://github.com/egoist/mygo) �
 - **允许复制文字和文件** 需要键鼠控制权限。Windows 和 Linux 控制端在画面内使用 Ctrl+C 从远端复制，Ctrl+V 把本机剪贴板传到远端并粘贴。也可通过顶部「剪贴板」手动发送或获取。每次最多 128 KiB 文字或 32 个普通文件，文件合计不超过 256 MiB。目录、符号链接和网络路径不支持。接收文件临时保存在用户缓存目录，超过一天后在下次收件时清理。
 - **共享时开启隐私屏** 适用于 Windows 10 2004 及更高版本。共享时本机显示黑色遮罩，断开后自动移除，按 Ctrl+Alt+Shift+F11 可在本机紧急断开。遮罩不会禁用本地输入。
 - **断开后锁定本机** 在画面共享结束时请求系统锁屏。Linux 需要支持 logind 的锁屏程序。
-- **允许用系统密码解锁本机** 适用于支持远程 PAM 验证和 logind 解锁的 Linux 被控端，以及已安装 Credential Provider 的 Windows 被控端（安装版会自动注册）。Windows 和 Linux 控制端先验证远程访问密码，再验证对方当前桌面的系统密码。首次解锁可选择在控制端保存，之后可点击「一键解锁系统」。点设备菜单的「忘记系统密码」可删除。系统密码与远程访问密码分开，请为两者设置不同的密码。
+- **允许用系统密码解锁本机** 适用于支持远程 PAM 验证和 logind 解锁的 Linux 被控端，以及已安装 Credential Provider 的 Windows 被控端（安装版会自动注册）。Windows、Linux 和安卓控制端先验证远程访问密码，再验证对方当前桌面的系统密码。安卓控制端在登录页直接输入系统密码，可选择在手机上记住并一键解锁。首次解锁可选择在控制端保存，之后可点击「一键解锁系统」；也可随时在设备菜单的「修改锁屏密码」中修改或预先填写。系统密码与远程访问密码分开，请为两者设置不同的密码。
+- **保持唤醒** 开启后，本机开放远程访问期间阻止进入睡眠（Windows 使用 `SetThreadExecutionState`，Linux 使用 `systemd-inhibit`），关闭开关或退出后自动恢复。
+
+查看端可在会话工具栏或安卓「更多设置」中请求被控电脑**重启**或**关机**，需要被控端允许键鼠控制并再次确认。被控端会在回复确认后关闭会话再执行操作。
+
+### 远程开机（WOL）
+
+> 远程开机配置入口当前暂时隐藏，待联调验证通过后开放；底层协议与被控端代发能力已实现。
+
+在设备卡片菜单中选择「远程开机」，填写被控电脑网卡的 MAC 地址和局域网 IPv4 地址，然后选择发送方式：
+
+- **本机发送** 仅在控制端与目标处于同一局域网时可用（安卓使用当前 Wi-Fi 或以太网地址，排除组网 VPN），向同网段定向广播魔术包到 UDP 9 端口。
+- **组网节点中继** 由组网内一台在线设备代为发送。中继节点使用已保存的访问密码登录后，只会在它自己与目标同网段时发包，随后关闭连接。只有在控制端保存过该组网节点访问密码且节点桌面未锁定时才会出现在中继列表中。
+
+首次连接成功后会记录被控端上报的网卡信息并自动填入空白字段，发送后稍等片刻再连接即可。目标电脑需在 BIOS 和网卡驱动中启用 Wake on Magic Packet，并关闭 Windows 快速启动。
 
 默认使用 H.264。选择 H.265 或 AV1 时，电脑需能从 `PATH` 启动 FFmpeg。被控端分别需要 `libx265` 或 `libaom-av1`，桌面查看端分别需要 `hevc` 或 `libdav1d`。这些编解码器使用 CPU，帧率偏低时可调低分辨率或改用 H.264。安卓使用系统解码器，支持的编码取决于设备；连接时若本机不支持所选编码或电脑缺少对应编码器，会自动改用可用的编码并按设备保存结果。
 
@@ -61,9 +75,9 @@ EasyTier 组网客户端，使用 Go + [mygo](https://github.com/egoist/mygo) �
 1. 电脑保持登录、解锁并开启远程访问。安卓 8.0 及以上的 ARM64 手机安装 arm64 版，x86_64 模拟器安装 amd64 版。
 2. **局域网直连**可以跳过 VPN 组件。手机和电脑在同一私有子网，打开手机「远程」，输入电脑开启局域网访问时显示的 IP，点「直接连接」并输入固定访问密码。
 3. **EasyTier 组网**需要手机「设置」中的 VPN 服务组件 0.1.14 或更高版本。升级旧组件后重新连接，再到「远程 → 组网」点选电脑。旧组件会让主应用的流量绕过组网。
-4. 电脑允许控制时，在「鼠标」设置中可选择两种操作方式：「鼠标指针」模式下在画面上滑动会移动鼠标指针，点击或虚拟左右键在当前指针位置点击；「屏幕触摸」模式下点击会直接在触摸位置触发左键，长按右击，单指拖动为按住左键拖动。双指滚动。「键盘」可发送文字和常用按键。被控端允许剪贴板时可在键盘栏双向复制文字。点「画质」可独立调整分辨率、码率和帧率，也可选择下次连接的视频编码，点右上角连接类型切换统计显示。全屏后点「菜单」恢复工具栏。离开应用将结束会话。
+4. 电脑允许控制时，在「鼠标」设置中可选择两种操作方式：「鼠标指针」模式下在画面上滑动会按相对位移移动鼠标指针（含上下黑边，不移动远端指针到手指位置），点击或虚拟左右键在当前指针位置点击；「屏幕触摸」模式下点击会直接在触摸位置触发左键，长按右击，单指拖动为按住左键拖动。双指滚动。「键盘」可发送文字和常用按键。被控端允许剪贴板时可在键盘栏双向复制文字。点「画质」可独立调整分辨率、码率和帧率，也可选择下次连接的视频编码，点右上角连接类型切换统计显示。全屏后点「菜单」恢复工具栏。离开应用将结束会话。
 
-远程接收进程采用 AGPL-3.0，主程序保留 MIT 许可。手机「远程」页可导出接收组件源码。详见 [安卓构建和许可说明](remote/android/README.md)。
+本项目使用 GNU AGPL-3.0 许可证，远程桌面组件基于 TailRemote（AGPL-3.0）修改。详见 [许可证](#许可证) 与 [安卓构建和许可说明](remote/android/README.md)。
 
 ## 与代理软件共用组网（Android）
 
@@ -104,7 +118,7 @@ go/                 Go 版主程序（当前实现）
   dist/             构建产物
 remote/             TailRTC、Windows 采集解码、Android 接收组件及构建脚本
 android/
-  vpn-service/      服务包 com.ylk.hppet.vpn（VpnService、内核、TUN）
+  vpn-service/      服务包 com.hplusplus.hppdesk.vpn（VpnService、内核、TUN）
   shared/           服务包共用的 AIDL / 工具代码
 ci/                 NSIS 安装包脚本等构建辅助
 updates/            桌面更新清单（备用端点）
@@ -150,8 +164,8 @@ go tool mygo build -platform android/arm64   # 真机
 
 Android 使用双包架构：
 
-- 主包 `com.ylk.hppet`：负责 UI、配置、节点展示和安装引导；
-- 服务包 `com.ylk.hppet.vpn`：持有 `VpnService`、EasyTier 内核、TUN、通知和路由监测，**没有桌面图标**；
+- 主包 `com.hplusplus.hppdesk`：负责 UI、配置、节点展示和安装引导；
+- 服务包 `com.hplusplus.hppdesk.vpn`：持有 `VpnService`、EasyTier 内核、TUN、通知和路由监测，**没有桌面图标**；
 - 服务包源码在 `android/vpn-service`，构建产物 `vpn-service.apk` 内置在
   `go/modules/androidbridge/kotlin/src/main/assets/`，但**不会在应用启动时自动安装**；
   用户需要在「设置 → VPN 服务组件」里手动点安装；
@@ -205,9 +219,9 @@ gh workflow run build-all.yml --ref main \
 ```
 
 - 版本号读取自 `go/mygo.json`，输入的 `version` 用于校验一致
-- Windows：`hppet-setup-<版本>-amd64.exe` 及其 `.sig`，另附 `hppet-remote-source-<版本>.zip`
-- Linux：`hppet-linux-x86_64.AppImage` 及其 `.sig`，另附 `hppet-<版本>-linux-amd64.tar.gz`、`install.sh`、`PKGBUILD` 与图标
-- Android：`hppet-android-arm64-release.apk`、`hppet-android-x86_64-release.apk`，另附 `hppet-remote-android-source-<版本>.zip`
+- Windows：`hppet-setup-<版本>-amd64.exe` 及其 `.sig`
+- Linux：`hppet-linux-x86_64.AppImage` 及其 `.sig`，另附 `hppet-<版本>-linux-amd64.tar.gz`、`install.sh`、`PKGBUILD` 与图标。Linux 包同时包含 `hppet-remote` 远程组件，AppImage 还携带 `libx264.so` 与独立目录的 `ffmpeg`，无需额外安装编解码工具
+- Android：`hppet-android-arm64-release.apk`、`hppet-android-x86_64-release.apk`
 - 各平台 job 先创建草稿 Release；`summary` job 生成 `latest.json`（含 `windows-x86_64` 与 `linux-x86_64`）与 `SHA256SUMS.txt`，在 `draft=false` 时正式发布并同步 `updates/latest.json`
 
 需要在 GitHub Secrets 中配置 `ANDROID_KEYSTORE_BASE64`、`ANDROID_STORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`、`TAURI_SIGNING_PRIVATE_KEY`、`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。`draft=true` 时只创建草稿，确认后手动 `gh release edit app-v<版本> --draft=false --latest` 并同步 `updates/latest.json`。
@@ -215,6 +229,8 @@ gh workflow run build-all.yml --ref main \
 Windows 安装包由 MyGo 调用 NSIS 生成，输出在 `go/dist/windows-amd64/`。`go/mygo.json` 的 `windows.installerInclude` 引入 [installer.nsh](go/build/windows/installer.nsh)。`ci/installer.nsi` 仅用于旧客户端。
 
 发布前可在 Windows、PowerShell 7 和 NSIS 3.13 环境下，从仓库根目录运行 `pwsh -File go/build/windows/test-installer.ps1`。脚本从项目锁定的 MyGo 版本生成安装模板，用临时程序、目录和独立的 HKCU 测试项验证升级与卸载，无需修改已安装的 hppet 或系统自启任务。
+
+Linux AppImage 被控端需要 Wayland 合成器支持 `zwlr-screencopy_manager_v1`、`zwlr_virtual_pointer_manager_v1` 与 `zwp_virtual_keyboard_manager_v1`（不支持 X11 和仅提供桌面门户的环境），并依赖系统的 `libwayland-client`。AppImage 已内置 `libx264.so` 和私有目录的 `ffmpeg`，默认 H.264、可选 H.265 / AV1 编码以及 Linux 控制端解码均无需另装编码工具；通过 tar.gz 或 PKGBUILD 安装时需要系统安装 `x264`（或 `openh264`）及 `ffmpeg`。普通物理机可直接使用已有物理屏幕，新增虚拟屏幕仍仅支持 VMware vmwgfx 环境。
 
 
 ## 应用更新
@@ -225,17 +241,17 @@ Windows 安装包由 MyGo 调用 NSIS 生成，输出在 `go/dist/windows-amd64/
 
 桌面更新清单按顺序尝试：
 
-1. `https://github.com/xhaoh94/hppet/releases/latest/download/latest.json`
-2. `https://raw.githubusercontent.com/xhaoh94/hppet/main/updates/latest.json`
-3. `https://cdn.jsdelivr.net/gh/xhaoh94/hppet@main/updates/latest.json`
+1. `https://github.com/xhaoh94/HppDesk/releases/latest/download/latest.json`
+2. `https://raw.githubusercontent.com/xhaoh94/HppDesk/main/updates/latest.json`
+3. `https://cdn.jsdelivr.net/gh/xhaoh94/HppDesk@main/updates/latest.json`
 
 清单包含当前平台的下载地址与 minisign 签名，下载后先校验签名再安装：
 Windows 运行安装包（`/P /UPDATE /R`，安装完成后自动重启），Linux 直接替换当前 AppImage。
 
 发布 0.3 时，`latest.json` 中的 `platforms.windows-x86_64` 指向该次构建的 **NSIS 安装包**（例如 `hppet-setup-0.3.4-amd64.exe`），`platforms.linux-x86_64` 指向 **AppImage**（`hppet-linux-x86_64.AppImage`），并分别填写对应安装包的 minisign 签名。0.2 的更新器可以直接调用 Windows 安装包。
 
-- 安装器优先沿用 0.2 卸载项 `hppet` 记录的原目录，包括自定义路径。升级后仅保留 `com.ylk.hppet` 卸载项，后续更新继续使用该目录。
-- 两个版本已分别登记时，合并到 0.2 目录并清理另一目录的程序文件。保留用户其他文件和 `%APPDATA%\com.ylk.hppet` 下的配置。
+- 安装器优先沿用 0.2 卸载项 `hppet` 记录的原目录，包括自定义路径。升级后仅保留 `com.hplusplus.hppdesk` 卸载项，后续更新继续使用该目录。
+- 两个版本已分别登记时，合并到 0.2 目录并清理另一目录的程序文件。保留用户其他文件和 `%APPDATA%\com.hplusplus.hppdesk` 下的配置。
 - 无法确认原目录时会停止自动升级。可从托盘退出 hppet，手动运行安装包并选中已有主程序的目录。文件仍被占用时也会停止安装。
 
 ### Android
@@ -259,9 +275,9 @@ Windows 运行安装包（`/P /UPDATE /R`，安装完成后自动重启），Lin
 
 ## 许可证
 
-本项目使用 MIT 许可证，详见 [LICENSE](LICENSE)。
+本项目使用 [GNU Affero General Public License v3.0](LICENSE)（AGPL-3.0-only）许可证。
 
-EasyTier 使用 LGPL-3.0 许可证，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+远程桌面组件部分基于 [TailRemote](https://github.com/LewisOrton/tailremote)（AGPL-3.0）修改，EasyTier 使用 LGPL-3.0 许可证，其他第三方组件保留各自许可，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ## 相关项目与第三方组件
 

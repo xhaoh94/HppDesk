@@ -7,10 +7,10 @@ import (
 )
 
 // AppID 是应用标识，数据目录与 Rust 版共用，升级后配置不丢。
-const AppID = "com.ylk.hppet"
+const AppID = "com.hplusplus.hppdesk"
 
 // DataDir 返回应用数据目录：
-// Windows 为 %APPDATA%\com.ylk.hppet，Linux 为 XDG_DATA_HOME 或 ~/.local/share 下的同名目录；
+// Windows 为 %APPDATA%\com.hplusplus.hppdesk，Linux 为 XDG_DATA_HOME 或 ~/.local/share 下的同名目录；
 // Android 与 0.2 一致直接用应用内部 filesDir（mygo 把它设为 XDG_CONFIG_HOME）。
 func DataDir() (string, error) {
 	if runtime.GOOS == "android" {

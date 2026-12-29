@@ -53,7 +53,7 @@ func versionTriple(version string) ([3]uint32, bool) {
 // CheckAndroidUpdate 查询 hppet 仓库最新的 app-v* Release，并按当前 ABI 选择 APK。
 func CheckAndroidUpdate(currentVersion string) (*AppUpdate, error) {
 	client := &http.Client{Timeout: 25 * time.Second}
-	req, _ := http.NewRequest("GET", "https://api.github.com/repos/xhaoh94/hppet/releases?per_page=100", nil)
+	req, _ := http.NewRequest("GET", "https://api.github.com/repos/xhaoh94/HppDesk/releases?per_page=100", nil)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "hppet/0.1")
 	resp, err := client.Do(req)

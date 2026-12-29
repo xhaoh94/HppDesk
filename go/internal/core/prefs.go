@@ -16,11 +16,13 @@ type UiPrefs struct {
 	Accent      *string  `json:"accent"`
 	HiddenPeers []string `json:"hiddenPeers"`
 	LastVersion *string  `json:"lastVersion"`
+	// PhoneMouse 记忆安卓远控的鼠标方式：pointer（鼠标指针，默认）或 touch（屏幕触摸）。
+	PhoneMouse string `json:"phoneMouse,omitempty"`
 }
 
 // DefaultUiPrefs 返回默认界面偏好。
 func DefaultUiPrefs() UiPrefs {
-	return UiPrefs{Theme: "system", HiddenPeers: []string{}}
+	return UiPrefs{Theme: "system", HiddenPeers: []string{}, PhoneMouse: "pointer"}
 }
 
 // ParseHexColor 校验并解析 #rrggbb 颜色。
@@ -89,6 +91,11 @@ func LoadUiPrefs(dir string) UiPrefs {
 		}
 	}
 	prefs.HiddenPeers = out
+	switch prefs.PhoneMouse {
+	case "touch", "pointer":
+	default:
+		prefs.PhoneMouse = "pointer"
+	}
 	return prefs
 }
 

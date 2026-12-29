@@ -45,7 +45,7 @@ func recentVisits(history map[string]int64) []recentVisit {
 	return visits
 }
 
-func (a *App) recentPanel(width float32) {
+func (a *App) recentPanel(width float32, mobile bool) {
 	r := a.remote
 	expanded := ui.NewSignal(false)
 	history := ui.NewMemoFunc(func() []recentVisit { return recentVisits(r.recent.Get()) }, slices.Equal[[]recentVisit])
@@ -113,7 +113,12 @@ func (a *App) recentPanel(width float32) {
 			}
 			list = append(list, a.cardState(d, ev))
 		}
+		for i := range list {
+			list[i].first = i == 0
+		}
 		return list
 	}, slices.Equal[[]cardData])
-	a.deviceList(width, cards)
+	ui.Show(func() bool { return len(history.Get()) > 0 }, func() {
+		a.deviceList(width, cards, mobile)
+	})
 }

@@ -8,10 +8,10 @@ plugins {
 android {
     compileSdk = 36
     sourceSets["main"].java.srcDir("../shared/src/main/java")
-    namespace = "com.ylk.hppet.vpn"
+    namespace = "com.hplusplus.hppdesk.vpn"
 
     defaultConfig {
-        applicationId = "com.ylk.hppet.vpn"
+        applicationId = "com.hplusplus.hppdesk.vpn"
         minSdk = 26
         targetSdk = 36
         versionCode = 1014

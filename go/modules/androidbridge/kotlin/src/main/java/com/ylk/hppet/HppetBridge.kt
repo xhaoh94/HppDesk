@@ -1,4 +1,4 @@
-package com.ylk.hppet
+package com.hplusplus.hppdesk
 
 /**
  * 0.3 Go 界面通过原生模块调用 [VpnController]；保留服务组件包变更广播里

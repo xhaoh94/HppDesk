@@ -1,4 +1,4 @@
-package com.ylk.hppet.vpn
+package com.hplusplus.hppdesk.vpn
 
 import org.json.JSONArray
 import org.json.JSONObject
@@ -32,7 +32,7 @@ data class VpnParams(
             routes = json.optJSONArray("routes").toStringList(),
             dnsServers = json.optJSONArray("dnsServers").toStringList(),
             mtu = json.optInt("mtu", 1300),
-            title = json.optString("title", "hppet"),
+            title = json.optString("title", "HppDesk"),
             text = json.optString("text", "组网运行中"),
         )
     }

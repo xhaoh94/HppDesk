@@ -38,6 +38,8 @@ private:
     bool closed_ = false;
     double wheelX_ = 0.0;
     double wheelY_ = 0.0;
+    double relX_ = 0.0;
+    double relY_ = 0.0;
     bool magnifyActive_ = false;
     bool magnifySynthCtrl_ = false;
     double magnifyAccum_ = 0.0;

@@ -1,8 +1,8 @@
 # hppet Windows x64 远程组件
 
-Linux x64 Dev 控制端和被控端的构建、安装、桌面支持及源码交付见 [Linux 远程组件](linux/README.md)。
+Linux x64 Dev 控制端和被控端的构建、安装与桌面支持见 [Linux 远程组件](linux/README.md)。
 
-Android 查看端的构建、进程边界和源码交付见 [安卓接收组件](android/README.md)。
+Android 查看端的构建、进程边界与说明见 [安卓接收组件](android/README.md)。
 
 ## 构建和测试
 
@@ -17,7 +17,7 @@ go tool mygo build -platform windows/amd64
 pwsh -NoProfile -File build/windows/test-installer.ps1
 ```
 
-- 构建所需的 Mbed TLS 3.6.4 首次运行时从上游下载并校验 SHA-256，可预存到 target/remote/cache/mbedtls-3.6.4.tar.bz2。产物位于 go/dist/windows-amd64。便携使用时须一起复制 hppdesk.exe、hppet-remote.exe、hppet-media.dll 和 hppet-remote-source.zip。
+- 构建所需的 Mbed TLS 3.6.4 首次运行时从上游下载并校验 SHA-256，可预存到 target/remote/cache/mbedtls-3.6.4.tar.bz2。产物位于 go/dist/windows-amd64。便携使用时须一起复制 hppdesk.exe、hppet-remote.exe、hppet-media.dll 和 hppet-unlock.dll。
 - 安装带 libx264 的 FFmpeg 后，脚本还会生成 640×360 测试图，验证视频经过 TailRTC 发送和接收后可以解码，测试硬件可用时的共享纹理及软件回退。无需采集实际桌面或注入键鼠。-TestWorker 额外验证普通用户进程启动、命名管道与退出顺序。
 - 运行脚本前设置 `$env:HPPET_TEST_CODECS = "1"`，可额外测试 4K H.264、H.265 与 AV1 的编码、SDP 协商、SRTP 传输、解码和像素校验。需要下文所列 FFmpeg 编解码器。
 - 双机验收时分别测试同一 EasyTier 网络和关闭组网的同一局域网。在两台设备上互换角色，检查密码错误、连续失败限流、仅观看、允许控制、焦点丢失释放按键、切换分辨率和帧率、断网、重连、锁屏、主动断开、重启后恢复以及关闭后保持停用。
@@ -51,7 +51,9 @@ pwsh -NoProfile -File .\install-unlock-dev.ps1 -Remove
 
 连接后，点主窗口顶部的显示器图标打开「屏幕与窗口」。选「新窗口打开」可单独查看已有副屏，再次选同一屏会切到已打开的窗口。增减实体显示器后可点「刷新」。每台设备最多列出 8 块屏幕，所有窗口共用该设备的画质和剪贴板权限。
 
-选「新增虚拟屏幕」会在被控电脑上增加一块独立的扩展屏，并在控制端单独打开。关闭副窗时，只有本次会话创建的屏幕会被移除。主窗口断开后，所有副窗一起关闭，临时扩展屏自动移除。每次会话同时最多有一块临时扩展屏。Windows 被控端需已安装 Amyuni USB Mobile Monitor 驱动。如果已有该驱动的活动输出，应用只允许打开已有屏幕，避免误删其他用途的虚拟屏。
+「屏幕与虚拟桌面」面板可新增多块虚拟桌面，并可在新增时选择分辨率或对已有虚拟桌面单独调整分辨率。Windows 被控端可同时创建最多 4 块本会话管理的虚拟桌面（受 8 块屏幕上限约束），每块虚拟桌面可在独立窗口中打开；虚拟桌面按创建顺序倒序移除，关闭最后创建的副窗或点击移除会销毁对应虚拟桌面，主连接断开后所有虚拟桌面自动移除。需要安装 Amyuni USB Mobile Monitor 驱动；已有其他用途的活动虚拟输出时只能打开已有屏幕，不会误删外部虚拟屏。
+
+安卓控制端的操作面板顶部提供「退出 / 旋转 / 全屏」按钮；「旋转」弹出自动、横屏、竖屏选择。「虚拟桌面」面板列出主屏与虚拟桌面，可切换当前画面、新增虚拟桌面并选择分辨率、单独调整某个虚拟桌面分辨率以及移除最后创建的虚拟桌面。
 
 顶部操作菜单和性能面板默认收起并停靠在窗口右上角，可点击展开或折叠，也可拖动到窗口内任意位置；展开方向会随停靠位置自动调整。
 
@@ -74,26 +76,10 @@ pwsh -NoProfile -File .\install-unlock-dev.ps1 -Remove
 - Windows 隐私屏在本机创建黑色、不激活的置顶窗口，要求系统支持 WDA_EXCLUDEFROMCAPTURE。无法设置采集排除或注册 Ctrl+Alt+Shift+F11 紧急断开快捷键时会停止共享。断开后可按被控端设置请求 LockWorkStation。
 - Windows 与 Linux 控制端可为支持的系统保存解锁密码。仅在系统确认解锁后，使用当前用户的 DPAPI 或 Linux 本机密钥加密并绑定设备记录、已验证的 OPAQUE 注册和系统账户。Linux 被控端只把密码交给 PAM；Windows 被控端把一次性凭据写入 `CryptProtectMemory` 保护的会话映射，由受管理员安装的 `hppet-unlock.dll` Credential Provider 在 LogonUI/Winlogon 中完成验证，不模拟键盘，也不由普通远程进程调用 `LogonUser`。
 
-## 源码和许可证
+## 许可证
 
-远程进程 go/cmd/hppet-remote 和原生组件 remote 按 [GNU AGPL v3.0](upstream/LICENSE) 提供。通信接口 go/internal/remote 使用仓库根目录的 MIT 许可。各第三方依赖保留其自己的许可。详见 [第三方声明](../THIRD_PARTY_NOTICES.md)。
+本项目整体按 [GNU AGPL v3.0](../LICENSE)（AGPL-3.0-only）许可，远程进程 go/cmd/hppet-remote、原生组件 remote 及通信接口 go/internal/remote 均适用该许可。各第三方依赖保留其自己的许可，详见 [第三方声明](../THIRD_PARTY_NOTICES.md)。
 
 upstream 取自 [LewisOrton/tailremote](https://github.com/LewisOrton/tailremote/tree/f35f2523b973c085f096e1505306072e11428e99) 的 TailRTC 和 Windows 主机媒体、输入子集。hppet 于 2026-12-23 增加接收 API、H.264 和 H.265 解包、AV1 分包与重组、丢包与拥塞反馈、ICE 控制端和本地与对端地址限制。同日扩展 TailRTC 的 H.264、HEVC、AV1 视频级别与 CaptureFit 采集限制，支持最高 4K 的协商和采集。Windows 采集改为使用当前交互桌面，禁用 TailRemote 托盘桥接和切换桌面。原始声明保存在 [upstream/THIRD_PARTY_LICENSES.md](upstream/THIRD_PARTY_LICENSES.md)。
 
-安装目录中的 hppet-remote-source.zip 包含本组件对应的源码、接口、构建脚本、Mbed TLS 源码归档及 Go 依赖。独立解压后可在解压根目录执行第一条命令重建远程组件。完整 hppet 主程序及安装器的构建还需要 [hppet 仓库](https://github.com/xhaoh94/hppet)。
-
-### 组合许可核查（2026-12-23）
-
-核查依据为 [MIT 原文](../LICENSE)、[AGPL-3.0 第 1、5、6、13 条](upstream/LICENSE) 和 [GNU 关于独立程序通信的说明](https://www.gnu.org/licenses/gpl-faq.html#MereAggregation)。
-
-| 交付对象 | 许可和代码边界 |
-| --- | --- |
-| hppdesk.exe | 主程序及其进程通信接口沿用 MIT。它可独立运行，不链接 TailRTC，不加载 hppet-media.dll。 |
-| hppet-remote.exe、hppet-media.dll | 按 AGPL-3.0 一起交付。进程内通过 cgo 调用媒体 DLL。MIT 代码保留版权和许可，随组件履行 AGPL 的源码和修改声明要求。 |
-| 安装器 | 一次安装三个程序文件与对应源码。主进程和组件通过本地管道交换 JSON 命令及状态，不传递底层对象、内存指针或视频帧。 |
-
-AGPL 第 5 条对独立作品的汇集作了区分。仅拆分进程无法单独证明作品彼此独立。这里仍有专用协议、启动与退出联动、共同实现远程桌面等关联。若发行方将整体视为一个组合作品，应复核整套发行物的 AGPL 义务、主程序对应源码和所含第三方二进制的再分发条款。此处是工程核查，未作正式法律认定。
-
-- 源码包附带上游许可、修改说明、构建和安装脚本、接口以及主程序侧远程页面的 MIT 源码，其他主程序文件来自对应版本的 hppet 仓库。
-- 正式发布构建使用与 go/mygo.json 一致的 -ReleaseVersion 参数。CI 将 hppet-remote-source-版本号.zip 与安装器一起作为 GitHub Release 资产提供，主应用「远程」页会话栏的「组件源码」打开被控端声明版本的下载地址。请保持版本与源码一一对应，保留下载地址和随包副本。
-- 本地构建未发布，查看端打开本地源码包。若另行部署修改版，请先配置免费、可用且与实际部署版本对应的网络源码入口，保留许可和修改声明。
+项目源码在 [HppDesk 仓库](https://github.com/xhaoh94/HppDesk) 按版本标签公开提供；修改版分发者需按 AGPL-3.0 保留许可、版权与修改声明，并向使用者提供对应源码。

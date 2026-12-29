@@ -269,9 +269,13 @@ void Input::receiveBinary(const uint8_t* data, size_t len) {
                 hasPointerSeq_ = true;
             }
         }
-        mouse(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
-            normCoord(static_cast<double>(xRaw) / 65535.0, bounds_.left, bounds_.right, SM_XVIRTUALSCREEN, SM_CXVIRTUALSCREEN),
-            normCoord(static_cast<double>(yRaw) / 65535.0, bounds_.top, bounds_.bottom, SM_YVIRTUALSCREEN, SM_CYVIRTUALSCREEN));
+        // mods 最高位表示相对鼠标模式：按键保持远端指针当前位置，
+        // 不跟着坐标做绝对跳转。
+        if (!(data[1] & 0x80u)) {
+            mouse(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
+                normCoord(static_cast<double>(xRaw) / 65535.0, bounds_.left, bounds_.right, SM_XVIRTUALSCREEN, SM_CXVIRTUALSCREEN),
+                normCoord(static_cast<double>(yRaw) / 65535.0, bounds_.top, bounds_.bottom, SM_YVIRTUALSCREEN, SM_CYVIRTUALSCREEN));
+        }
         mouseButton(button, tag == 0x02);
         break;
     }
@@ -289,6 +293,17 @@ void Input::receiveBinary(const uint8_t* data, size_t len) {
                 normCoord(static_cast<double>(yRaw) / 65535.0, bounds_.top, bounds_.bottom, SM_YVIRTUALSCREEN, SM_CYVIRTUALSCREEN));
         }
         handleWheel(static_cast<double>(dxRaw), static_cast<double>(dyRaw));
+        break;
+    }
+    case 0x09: { // relative move: type(u8=9), mods(u8), dx(i32), dy(i32)，单位 1/65535 屏幕
+        if (len != 10) return;
+        const int32_t dxRaw = static_cast<int32_t>(readLE32(data + 2));
+        const int32_t dyRaw = static_cast<int32_t>(readLE32(data + 6));
+        const double width = static_cast<double>(std::max<LONG>(1, bounds_.right - bounds_.left));
+        const double height = static_cast<double>(std::max<LONG>(1, bounds_.bottom - bounds_.top));
+        const LONG dx = stepAxis(relX_, std::clamp(static_cast<double>(dxRaw), -65535.0, 65535.0) * width / 65535.0);
+        const LONG dy = stepAxis(relY_, std::clamp(static_cast<double>(dyRaw), -65535.0, 65535.0) * height / 65535.0);
+        if (dx != 0 || dy != 0) mouse(MOUSEEVENTF_MOVE, dx, dy);
         break;
     }
     case 0x05:   // keydown: type(u8=5), mods(u8), repeat(u8), codeLen(u8), utf8(code)

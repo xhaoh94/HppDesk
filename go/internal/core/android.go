@@ -713,6 +713,18 @@ func androidHumanBytes(value float64) string {
 	return fmt.Sprintf("%.1f %s", value, units[unit])
 }
 
+// androidRoutePathLatency 返回路由表中该节点的路径延迟。
+// 中继节点没有直连 peer 连接统计（conns 为空），延迟只能从路由的
+// path_latency（当前最短路径）或 path_latency_latency_first（延迟优先路径）取得。
+func androidRoutePathLatency(route map[string]any) string {
+	for _, key := range []string{"path_latency", "path_latency_latency_first"} {
+		if ms := jsonF64(route[key]); ms > 0 {
+			return fmt.Sprintf("%.2f", ms)
+		}
+	}
+	return "-"
+}
+
 func androidPeerStats(peer map[string]any) (latMs, lossRate, rx, tx, proto string) {
 	conns, _ := peer["conns"].([]any)
 	if len(conns) == 0 {
@@ -740,12 +752,11 @@ func androidPeerStats(peer map[string]any) (latMs, lossRate, rx, tx, proto strin
 			totalRx += jsonF64(stats["rx_bytes"])
 			totalTx += jsonF64(stats["tx_bytes"])
 		}
-		if rawLoss, ok := conn["loss_rate"]; ok {
-			value := jsonF64(rawLoss)
-			if !hasLoss || value > loss {
-				loss = value
-				hasLoss = true
-			}
+		// protobuf JSON 会省略默认值；有连接但缺 loss_rate 表示 0.0%，不是无数据。
+		value := jsonF64(conn["loss_rate"])
+		if !hasLoss || value > loss {
+			loss = value
+			hasLoss = true
 		}
 		if proto == "" {
 			if tunnel, ok := conn["tunnel"].(map[string]any); ok {
@@ -841,6 +852,26 @@ func parseAndroidPeersForInstance(raw, instanceName string) ([]PeerInfo, error) 
 		})
 	}
 	if pairs, ok := info["peer_route_pairs"].([]any); ok {
+		// 先按 peer_id 建直连 peer 索引，供中继节点参考下一跳的协议/丢包率。
+		peerByID := make(map[string]map[string]any, len(pairs))
+		for _, raw := range pairs {
+			pair, _ := raw.(map[string]any)
+			if pair == nil {
+				continue
+			}
+			route, _ := pair["route"].(map[string]any)
+			peer, _ := pair["peer"].(map[string]any)
+			if peer == nil {
+				continue
+			}
+			idValue := route["peer_id"]
+			if idValue == nil {
+				idValue = peer["peer_id"]
+			}
+			if id := jsonID(idValue); id != "" {
+				peerByID[id] = peer
+			}
+		}
 		for _, raw := range pairs {
 			pair, _ := raw.(map[string]any)
 			if pair == nil {
@@ -867,6 +898,22 @@ func parseAndroidPeersForInstance(raw, instanceName string) ([]PeerInfo, error) 
 				costLabel = fmt.Sprintf("relay(%d)", cost)
 			}
 			lat, loss, rx, tx, proto := androidPeerStats(peer)
+			if lat == "-" {
+				lat = androidRoutePathLatency(route)
+			}
+			if cost > 1 {
+				// 中继节点的 peer 通常没有直连 conns，延迟取路由路径延迟；
+				// 丢包率与传输协议取下一跳直连节点的连接数据。
+				if nextPeer := peerByID[jsonID(route["next_hop_peer_id"])]; nextPeer != nil {
+					_, nextLoss, _, _, nextProto := androidPeerStats(nextPeer)
+					if loss == "-" && nextLoss != "-" {
+						loss = nextLoss
+					}
+					if proto == "-" && nextProto != "-" {
+						proto = nextProto
+					}
+				}
+			}
 			idValue := route["peer_id"]
 			if idValue == nil {
 				idValue = peer["peer_id"]

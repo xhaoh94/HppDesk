@@ -39,6 +39,8 @@ type viewer struct {
 	displays              *ui.Signal[*remote.DisplayList]
 	openScreens           *ui.Signal[map[uint32]bool]
 	screenPending         *ui.Signal[bool]
+	virtualResize         *ui.Signal[uint32]
+	newVirtualMode        *ui.Signal[string]
 	screenRequests        chan remote.Message
 	activeCodec           remote.Codec
 	password              *ui.Signal[string]
@@ -68,18 +70,22 @@ type viewer struct {
 	pasteKey              bool
 	change                chan remote.Quality
 	retryNow              chan loginRequest
+	power                 chan string
+	powerAsk              *ui.Signal[string]
 	forceCPU, overflow    atomic.Bool
 }
 
 func newViewer(c remote.Command) *viewer {
 	return &viewer{cmd: c,
-		displays: ui.NewSignal[*remote.DisplayList](nil), openScreens: ui.NewSignalFunc(map[uint32]bool{}, maps.Equal[map[uint32]bool, map[uint32]bool]), screenPending: ui.NewSignal(false), bmp: ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 1, 1))), texture: native.NewTexture(),
+		displays: ui.NewSignal[*remote.DisplayList](nil), openScreens: ui.NewSignalFunc(map[uint32]bool{}, maps.Equal[map[uint32]bool, map[uint32]bool]), screenPending: ui.NewSignal(false),
+		virtualResize: ui.NewSignal(uint32(0)), newVirtualMode: ui.NewSignal("1920x1080"),
+		bmp: ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 1, 1))), texture: native.NewTexture(),
 		menu: ui.NewSignal(""), clipStatus: ui.NewSignal(""), clipBusy: ui.NewSignal(false), clipEnabled: ui.NewSignal(false),
 		shared:    map[uintptr]*native.SharedTexture{},
 		connected: ui.NewSignal(false), enabled: ui.NewSignal(false), gpu: ui.NewSignal(false), natural: ui.NewSignal(false), fullscreen: ui.NewSignal(false),
 		tools: ui.NewSignal(false), retry: ui.NewSignal(true),
 		unlock: ui.NewSignal[*unlockPrompt](nil), password: ui.NewSignal(""), status: ui.NewSignal(loginPrompt), perf: ui.NewSignal(remote.VideoStats{}), route: ui.NewSignal(c.Route),
-		quality: ui.NewSignal(c.Quality), monitorPos: ui.NewSignal(qualityui.MonitorPosition{}), toolbarPos: ui.NewSignal(qualityui.MonitorPosition{}), input: make(chan []byte, 256), change: make(chan remote.Quality, 1), retryNow: make(chan loginRequest, 1)}
+		quality: ui.NewSignal(c.Quality), monitorPos: ui.NewSignal(qualityui.MonitorPosition{}), toolbarPos: ui.NewSignal(qualityui.MonitorPosition{}), input: make(chan []byte, 256), change: make(chan remote.Quality, 1), retryNow: make(chan loginRequest, 1), power: make(chan string, 1), powerAsk: ui.NewSignal("")}
 }
 
 func runViewer(parent context.Context, c remote.Command, cmds <-chan remote.Command) error {
@@ -333,13 +339,17 @@ func (v *viewer) session(ctx context.Context, login loginRequest) error {
 				return errors.New("连接中断或对方已停止共享")
 			}
 			conn.SetReadDeadline(time.Now().Add(10 * time.Second))
-			if msg.Type == "screens" || msg.Type == "screen-answer" || msg.Type == "screen-closed" {
+			switch msg.Type {
+			case "screens", "screen-answer", "screen-closed", "virtual-added", "virtual-updated", "virtual-removed", "screen-error":
 				if err = outputs.response(msg, current); err != nil {
 					return err
 				}
 				continue
 			}
 			if msg.Type == "pong" {
+				continue
+			}
+			if msg.Type == "power-ok" || msg.Type == "power-failed" {
 				continue
 			}
 			if msg.Type == "codec-error" {
@@ -382,6 +392,12 @@ func (v *viewer) session(ctx context.Context, login loginRequest) error {
 		case q := <-v.change:
 			q.Codec = current.Codec
 			pending = q
+		case action := <-v.power:
+			if answer.Control {
+				if err = put(conn, remote.Message{Type: "power", Power: action}); err != nil {
+					return err
+				}
+			}
 		case p := <-v.input:
 			if answer.Control && !m.send(p) {
 				return errors.New("输入通道已断开")
@@ -403,7 +419,9 @@ func (v *viewer) session(ctx context.Context, login loginRequest) error {
 				return err
 			}
 			if first && primary.w != 0 {
-				notify(remote.Event{State: "viewing", Peer: v.cmd.Target, Control: answer.Control, Platform: answer.Platform, Version: answer.Version, DevicePassword: devicePassword})
+				var wake [8]remote.WakeAdapter
+				copy(wake[:], answer.Wake)
+				notify(remote.Event{State: "viewing", Peer: v.cmd.Target, Control: answer.Control, Platform: answer.Platform, Version: answer.Version, DevicePassword: devicePassword, Wake: wake})
 				devicePassword = ""
 			}
 			if err = outputs.frames(ctx, current); err != nil {

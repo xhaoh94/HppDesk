@@ -41,6 +41,9 @@ type remoteState struct {
 	devices                               *ui.Signal[map[string]remote.DevicePrefs]
 	platforms                             *ui.Signal[map[string]string]
 	clipboard, privacy, lockAfter, unlock *ui.Signal[bool]
+	keepAwake                             *ui.Signal[bool]
+	wakeEdit                              *ui.Signal[*remoteWakeEditor]
+	qualityEdit                           *ui.Signal[*remoteQualityEditor]
 	lockAfterSupported, unlockSupported   bool
 	deviceKey                             string
 	availability                          *ui.Signal[map[string]string]
@@ -48,6 +51,8 @@ type remoteState struct {
 	checkAfterFetch                       bool
 	probeLocal                            string
 	probePeers                            map[remote.Peer]bool
+	lanIPs                                map[string][]string
+	probeRetry                            int
 	cancel                                context.CancelFunc
 	generation                            uint64
 }
@@ -58,6 +63,13 @@ func newRemoteState(store *core.Store) *remoteState {
 		q = *saved
 	}
 	listen := store.Settings.RemoteListen
+	if listen != nil && (!listen.LAN.All || listen.Profile != "" || listen.Network != "") {
+		// 旧版的组网/局域网分离授权统一为默认全 IP 可访问：监听全部本机地址。
+		cp := *listen
+		cp.LAN = remote.LAN{All: true}
+		cp.Profile, cp.Network = "", ""
+		listen = &cp
+	}
 	return &remoteState{
 		phone:        ui.NewSignal[*phoneViewer](nil),
 		passwordEdit: ui.NewSignal[*remotePasswordEditor](nil),
@@ -66,9 +78,12 @@ func newRemoteState(store *core.Store) *remoteState {
 		editing: ui.NewSignal(false), saving: ui.NewSignal(false),
 		control: ui.NewSignal(listen == nil || listen.Control),
 		resume:  ui.NewSignal(listen), address: ui.NewSignal(""), selected: ui.NewSignal(""), adapters: newSliceSignal([]remote.LAN{}), status: ui.NewSignal(remote.Event{}), quality: ui.NewSignal(q),
-		checking:  ui.NewSignal(false),
-		unlock:    ui.NewSignal(store.Settings.RemoteUnlock && remote.SystemUnlockSupported()),
-		clipboard: ui.NewSignal(store.Settings.RemoteClipboard), privacy: ui.NewSignal(store.Settings.RemotePrivacy),
+		checking:    ui.NewSignal(false),
+		unlock:      ui.NewSignal(store.Settings.RemoteUnlock && remote.SystemUnlockSupported()),
+		keepAwake:   ui.NewSignal(store.Settings.RemoteKeepAwake && remote.KeepAwakeSupported()),
+		wakeEdit:    ui.NewSignal[*remoteWakeEditor](nil),
+		qualityEdit: ui.NewSignal[*remoteQualityEditor](nil),
+		clipboard:   ui.NewSignal(store.Settings.RemoteClipboard), privacy: ui.NewSignal(store.Settings.RemotePrivacy),
 		lockAfter:          ui.NewSignal(store.Settings.RemoteLockAfter && remote.LockAfterSupported()),
 		lockAfterSupported: remote.LockAfterSupported(),
 		unlockSupported:    remote.SystemUnlockSupported(),
@@ -138,6 +153,7 @@ func (a *App) resetRemote() {
 	if r == nil {
 		return
 	}
+	ended := r.phone.Peek() != nil || len(r.views.Peek()) > 0
 	if v := r.phone.Peek(); v != nil {
 		v.stop()
 		r.phone.Set(nil)
@@ -147,8 +163,10 @@ func (a *App) resetRemote() {
 		r.cancel = nil
 	}
 	r.generation++
+	r.probeRetry = 0
 	r.probeLocal = ""
 	r.probePeers = nil
+	r.lanIPs = nil
 	r.checkAfterFetch = false
 	r.checking.Set(false)
 	r.availability.Set(map[string]string{})
@@ -159,6 +177,32 @@ func (a *App) resetRemote() {
 	}
 	r.views.Set(nil)
 	r.stopHost()
+	if ended {
+		a.scheduleRemoteCheck(1200 * time.Millisecond)
+	}
+}
+
+// scheduleRemoteCheck 在会话结束后稍等一下再自动探测：主机结束会话、释放
+// 占用位需要一点时间，立即探测容易刚好撞上“使用中”并把卡片停在不可连接
+// 的状态。
+func (a *App) scheduleRemoteCheck(delay time.Duration) {
+	win := a.win
+	if win == nil || !remote.CanView {
+		return
+	}
+	go func() {
+		time.Sleep(delay)
+		win.Update(func() {
+			r := a.remote
+			if r == nil || a.closed || a.Tab.Peek() != remoteTab {
+				return
+			}
+			if r.phone != nil && r.phone.Peek() != nil || len(r.views.Peek()) > 0 {
+				return
+			}
+			a.checkRemote(true)
+		})
+	}()
 }
 
 func (r *remoteState) stopHost() {
@@ -197,7 +241,7 @@ func (a *App) updateRemotePeers() {
 			v.route = route
 		}
 	}
-	if r.worker != nil && !r.lan.Prefix.IsValid() && (r.local != local || !a.matchingNetwork(r.resume.Peek()) || !r.worker.Send(remote.Command{Op: "peers", Peers: peers})) {
+	if r.worker != nil && !r.lan.Enabled() && (r.local != local || !a.matchingNetwork(r.resume.Peek()) || !r.worker.Send(remote.Command{Op: "peers", Peers: peers})) {
 		r.stopHost()
 	}
 }
@@ -228,8 +272,8 @@ func (a *App) remoteTick() {
 	if r.worker == nil {
 		a.resumeRemote()
 	}
-	if r.worker != nil && r.lan.Prefix.IsValid() {
-		if !r.lan.Current() {
+	if r.worker != nil && r.lan.Enabled() {
+		if !r.lan.All && !r.lan.Current() {
 			a.resetRemote()
 			a.refreshLAN()
 			a.Toast.Set("局域网地址已变化，已停止远程")
@@ -287,6 +331,7 @@ func (a *App) checkRemote(force bool) {
 		r.checking.Set(false)
 		r.platforms.Set(nil)
 		r.availability.Set(nil)
+		r.lanIPs = nil
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
@@ -297,6 +342,7 @@ func (a *App) checkRemote(force bool) {
 		defer cancel()
 		results := make(map[string]string)
 		platforms := make(map[string]string)
+		lanIPs := make(map[string][]string)
 		var mu sync.Mutex
 		if cfg, err := remote.TLSConfig(false); err == nil {
 			jobs := make(chan remote.Peer, len(peers))
@@ -311,10 +357,13 @@ func (a *App) checkRemote(force bool) {
 						if ctx.Err() != nil {
 							return
 						}
-						state, platform := remote.Probe(ctx, cfg, local, p.IP)
+						probe := remote.ProbeInfo(ctx, cfg, local, p.IP)
 						mu.Lock()
-						results[p.IP] = state
-						platforms[p.IP] = platform
+						results[p.IP] = probe.State
+						platforms[p.IP] = probe.Platform
+						if len(probe.LANIPs) > 0 {
+							lanIPs[p.IP] = probe.LANIPs
+						}
 						mu.Unlock()
 					}
 				})
@@ -329,6 +378,34 @@ func (a *App) checkRemote(force bool) {
 			r.checking.Set(false)
 			r.platforms.Set(platforms)
 			r.availability.Set(results)
+			r.lanIPs = lanIPs
+			busy := false
+			for _, state := range results {
+				if state == "使用中" {
+					busy = true
+					break
+				}
+			}
+			if !busy {
+				r.probeRetry = 0
+				return
+			}
+			// 主机可能刚结束上一场会话、占用位尚未清除；自动再探几次，
+			// 避免把暂时繁忙固定成“使用中”而无法再次连接。
+			if r.probeRetry < 4 {
+				r.probeRetry++
+				time.AfterFunc(1500*time.Millisecond, func() {
+					win.Update(func() {
+						if a.closed || gen != r.generation || a.Tab.Peek() != remoteTab {
+							return
+						}
+						if r.phone != nil && r.phone.Peek() != nil {
+							return
+						}
+						a.checkRemote(true)
+					})
+				})
+			}
 		})
 	}()
 }
@@ -494,10 +571,7 @@ func (a *App) startRemote(target remote.Peer) {
 		return
 	}
 	if target.IP == "" {
-		p := a.activeProfile()
-		if p != nil && p.ID == a.runningProfileID() {
-			a.enableRemote(remote.ListenScope{Profile: p.ID, Network: p.NetworkName})
-		}
+		a.enableRemote(remote.ListenScope{LAN: remote.LAN{All: true}})
 		return
 	}
 	a.launchRemote(target, local, list, remote.LAN{})
@@ -512,6 +586,8 @@ func (a *App) launchRemote(target remote.Peer, local string, list []remote.Peer,
 		if target.IP != "" && r.phone.Peek() == nil {
 			r.deviceKey = a.recentKey(target)
 			viewer := newPhoneViewer(target, local, lan)
+			a.applyPhoneMouseMode(viewer)
+			viewer.directIPs = slices.Clone(r.lanIPs[target.IP])
 			if saved := r.devices.Peek()[r.deviceKey].Password; saved != "" {
 				viewer.password.Set(saved)
 			}
@@ -534,7 +610,7 @@ func (a *App) launchRemote(target remote.Peer, local string, list []remote.Peer,
 	}
 	cmd := remote.Command{Op: "host", LAN: lan, Local: local, Peers: list, Quality: r.quality.Peek(), Credential: a.Store.Settings.RemoteCredential,
 		Control: scope.Control, Clipboard: scope.Control && r.clipboard.Peek(), Privacy: r.privacy.Peek(), Unlock: scope.Control && r.unlock.Peek(),
-		LockAfter: r.lockAfter.Peek() && r.lockAfterSupported}
+		LockAfter: r.lockAfter.Peek() && r.lockAfterSupported, KeepAwake: r.keepAwake.Peek() && remote.KeepAwakeSupported()}
 	var worker *remote.Worker
 	var err error
 	worker, err = remote.Start(cmd, func(ev remote.Event) {

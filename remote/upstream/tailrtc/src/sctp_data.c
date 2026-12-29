@@ -157,18 +157,19 @@ static sctp_tx_chunk_t *sctp_alloc_tx_chunk(tailrtc_sctp_t *sctp,
     return c;
 }
 
-int sctp_enqueue_chunks(tailrtc_sctp_t *sctp,
-                        uint16_t stream_id,
-                        uint32_t ppid,
-                        const uint8_t *data,
-                        size_t len,
-                        uint64_t now_ms)
+static int sctp_enqueue_chunks_ex(tailrtc_sctp_t *sctp,
+                                  uint16_t stream_id,
+                                  uint32_t ppid,
+                                  const uint8_t *data,
+                                  size_t len,
+                                  uint8_t extra_flags,
+                                  uint64_t now_ms)
 {
-    if (len > TAILRTC_SCTP_MAX_MSG_SIZE) {
+    if (!sctp || (!data && len > 0u) || len > TAILRTC_SCTP_MAX_MSG_SIZE) {
         return -1;
     }
     uint8_t zero_byte = 0u;
-    if (len == 0) {
+    if (len == 0u) {
         /* RFC 8831 §6.6: empty DataChannel message uses 1 zero byte with PPID 56/57 */
         data = &zero_byte;
         len = 1u;
@@ -185,20 +186,44 @@ int sctp_enqueue_chunks(tailrtc_sctp_t *sctp,
         return -2; /* ring temporarily full */
     }
 
-    uint16_t ssn = sctp->out_ssn[stream_id % SCTP_MAX_STREAMS]++;
-    size_t off = 0;
-    for (uint32_t i = 0; i < n_chunks; i++) {
+    const int unordered = (extra_flags & SCTP_DATA_FLAG_U) != 0u;
+    uint16_t ssn = unordered ? 0u : sctp->out_ssn[stream_id % SCTP_MAX_STREAMS]++;
+    size_t off = 0u;
+    for (uint32_t i = 0u; i < n_chunks; i++) {
         size_t rem = len - off;
         size_t clen = rem > SCTP_MAX_CHUNK_PAYLOAD ? SCTP_MAX_CHUNK_PAYLOAD : rem;
-        uint8_t flags = (uint8_t)((i == 0u ? SCTP_DATA_FLAG_B : 0u) |
+        uint8_t flags = (uint8_t)(extra_flags |
+                                  (i == 0u ? SCTP_DATA_FLAG_B : 0u) |
                                   (i + 1u == n_chunks ? SCTP_DATA_FLAG_E : 0u));
-        sctp_tx_chunk_t *c = sctp_alloc_tx_chunk(sctp, stream_id, ssn, ppid, (uint16_t)clen, flags);
+        sctp_tx_chunk_t *c = sctp_alloc_tx_chunk(sctp, stream_id, ssn, ppid,
+                                                  (uint16_t)clen, flags);
         memcpy(c->data, data + off, clen);
         off += clen;
     }
 
     sctp_flush_tx(sctp, now_ms);
     return 0;
+}
+
+int sctp_enqueue_chunks(tailrtc_sctp_t *sctp,
+                        uint16_t stream_id,
+                        uint32_t ppid,
+                        const uint8_t *data,
+                        size_t len,
+                        uint64_t now_ms)
+{
+    return sctp_enqueue_chunks_ex(sctp, stream_id, ppid, data, len, 0u, now_ms);
+}
+
+int sctp_enqueue_unordered_chunks(tailrtc_sctp_t *sctp,
+                                  uint16_t stream_id,
+                                  uint32_t ppid,
+                                  const uint8_t *data,
+                                  size_t len,
+                                  uint64_t now_ms)
+{
+    return sctp_enqueue_chunks_ex(sctp, stream_id, ppid, data, len,
+                                  SCTP_DATA_FLAG_U, now_ms);
 }
 
 void sctp_drain_user_queue(tailrtc_sctp_t *sctp, uint64_t now_ms)
@@ -260,6 +285,36 @@ void sctp_drain_user_queue(tailrtc_sctp_t *sctp, uint64_t now_ms)
 
         sctp_flush_tx(sctp, now_ms);
     }
+
+    /* User messages are always drained first. Motion is allowed onto the
+     * transport only after that reliable queue is empty. */
+    sctp_drain_motion(sctp, now_ms);
+}
+
+void sctp_drain_motion(tailrtc_sctp_t *sctp, uint64_t now_ms)
+{
+    if (!sctp || sctp->state != SCTP_STATE_ESTABLISHED ||
+        !atomic_load_explicit(&sctp->dc_mouse_open_atomic, memory_order_acquire)) {
+        return;
+    }
+
+    const uint16_t stream_id = atomic_load_explicit(&sctp->dc_mouse_stream_id_atomic,
+                                                    memory_order_acquire);
+    tailrtc_mutex_lock(&sctp->tx_msg_lock);
+    if (sctp->tx_msg_tail != sctp->tx_msg_head || !sctp->motion_pending ||
+        sctp->motion_len == 0u) {
+        tailrtc_mutex_unlock(&sctp->tx_msg_lock);
+        return;
+    }
+
+    const uint32_t generation = sctp->motion_generation;
+    int rc = sctp_enqueue_unordered_chunks(sctp, stream_id, SCTP_PPID_BINARY,
+                                           sctp->motion_buf, sctp->motion_len, now_ms);
+    if (rc == 0 && generation == sctp->motion_generation) {
+        sctp->motion_pending = 0;
+        sctp->motion_len = 0u;
+    }
+    tailrtc_mutex_unlock(&sctp->tx_msg_lock);
 }
 
 static void sctp_dispatch_message(tailrtc_sctp_t *sctp,
@@ -279,10 +334,16 @@ static void sctp_dispatch_message(tailrtc_sctp_t *sctp,
                 memcpy(label, data + 12u, copy_n);
                 label[copy_n] = '\0';
 
-                if (strcmp(label, "mouse") != 0) {
+                if (strcmp(label, "mouse") == 0) {
+                    atomic_store_explicit(&sctp->dc_mouse_stream_id_atomic, stream_id,
+                                          memory_order_release);
+                    atomic_store_explicit(&sctp->dc_mouse_open_atomic, 1,
+                                          memory_order_release);
+                } else {
                     if (!atomic_load_explicit(&sctp->dc_open_atomic, memory_order_acquire) ||
                         strcmp(label, "input") == 0) {
-                        atomic_store_explicit(&sctp->dc_stream_id_atomic, stream_id, memory_order_release);
+                        atomic_store_explicit(&sctp->dc_stream_id_atomic, stream_id,
+                                              memory_order_release);
                     }
                     atomic_store_explicit(&sctp->dc_open_atomic, 1, memory_order_release);
                 }
@@ -295,10 +356,21 @@ static void sctp_dispatch_message(tailrtc_sctp_t *sctp,
                 }
             }
         } else if (len >= 1u && data[0] == DCEP_TYPE_ACK) {
-            if (!atomic_load_explicit(&sctp->dc_open_atomic, memory_order_acquire)) {
-                atomic_store_explicit(&sctp->dc_stream_id_atomic, stream_id, memory_order_release);
+            /* The hppet protocol reserves stream 2 for the locally-opened
+             * reliable-unordered mouse channel. The ACK has no label, so the
+             * fixed stream id is the only information available here. */
+            if (stream_id == 2u) {
+                atomic_store_explicit(&sctp->dc_mouse_stream_id_atomic, stream_id,
+                                      memory_order_release);
+                atomic_store_explicit(&sctp->dc_mouse_open_atomic, 1,
+                                      memory_order_release);
+            } else {
+                if (!atomic_load_explicit(&sctp->dc_open_atomic, memory_order_acquire)) {
+                    atomic_store_explicit(&sctp->dc_stream_id_atomic, stream_id,
+                                          memory_order_release);
+                }
+                atomic_store_explicit(&sctp->dc_open_atomic, 1, memory_order_release);
             }
-            atomic_store_explicit(&sctp->dc_open_atomic, 1, memory_order_release);
         }
         return;
     }
@@ -489,7 +561,9 @@ void sctp_handle_data(tailrtc_sctp_t *sctp,
         }
 
         sctp->rx_unacked_pkts++;
-        if (sctp->rx_unacked_pkts >= 2u) {
+        if (stream_id == 0u || stream_id == 2u || sctp->rx_unacked_pkts >= 2u) {
+            /* input and mouse are latency-sensitive interactive streams. An
+             * immediate SACK avoids waiting for the 20 ms delayed-ACK timer. */
             sctp_send_sack(sctp);
         } else if (!sctp->sack_pending) {
             sctp->sack_pending = 1;

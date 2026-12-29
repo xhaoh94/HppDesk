@@ -13,6 +13,8 @@ static void video(void *u, const uint8_t *p, size_t n, uint32_t ts, int key) {
     hpFrame((uint8_t*)p, n, key);
 }
 static void stopped(void *u) { hpStopped(); }
+extern void hpData(uint8_t*, size_t);
+static void data(void *u, const uint8_t *p, size_t n) { hpData((uint8_t*)p, n); }
 static tailrtc_t *receiver(char *local, char *peer,int codec) {
     tailrtc_config_t cfg = {0};
     cfg.bind_ipv4 = local;
@@ -20,6 +22,7 @@ static tailrtc_t *receiver(char *local, char *peer,int codec) {
     cfg.mtu = 1200;
     cfg.video_codec = (tailrtc_video_codec_t)codec;
     cfg.on_video = video;
+    cfg.on_datachannel_message = data;
     cfg.on_disconnected = stopped;
     return tailrtc_create(&cfg);
 }
@@ -43,6 +46,7 @@ var (
 	frames  = make(chan pipe.Packet, 8)
 	ended   = make(chan struct{}, 1)
 	idr     = make(chan struct{}, 1)
+	cursors = make(chan []byte, 1)
 	needKey atomic.Bool
 )
 
@@ -56,6 +60,7 @@ func requestIDR() {
 // hpFrame 把收到的帧放进有界队列。队列满或预测链损坏时立即请求
 // IDR，而不是等 1 秒统计定时器；关键帧到来时丢弃队列里的旧预测帧，
 // 让解码器尽快从最新关键帧恢复。
+//
 //export hpFrame
 func hpFrame(p *C.uint8_t, n C.size_t, key C.int) {
 	if n == 0 || n > 8<<20 || (key == 0 && needKey.Load()) {
@@ -82,6 +87,29 @@ func hpFrame(p *C.uint8_t, n C.size_t, key C.int) {
 	default:
 		needKey.Store(true)
 		requestIDR()
+	}
+}
+
+// hpData 接收宿主发来的光标元数据（0x10 嵌入标志 / 0x11 光标形状），
+// 只保留最新一条，避免阻塞 RTC I/O 线程。
+//
+//export hpData
+func hpData(p *C.uint8_t, n C.size_t) {
+	if n < 2 || n > 257 {
+		return
+	}
+	b := C.GoBytes(unsafe.Pointer(p), C.int(n))
+	select {
+	case cursors <- b:
+	default:
+		select {
+		case <-cursors:
+		default:
+		}
+		select {
+		case cursors <- b:
+		default:
+		}
 	}
 }
 
@@ -128,36 +156,124 @@ func main() {
 	if C.tailrtc_apply_answer(rtc, sdp) != 0 {
 		return
 	}
-	input := make(chan pipe.Packet, 16)
+	// Pointer motion is lossy by design: keep only the newest move so a
+	// temporary SCTP backlog cannot starve clicks, key presses, or releases.
+	// Other input packets use a separate queue and are handled with priority.
+	urgent := make(chan pipe.Packet, 64)
+	motion := make(chan pipe.Packet, 1)
 	go func() {
-		defer close(input)
+		defer close(urgent)
+		defer close(motion)
 		for {
 			p, err := pipe.Read(os.Stdin)
 			if err != nil || p.Kind != pipe.Input && p.Kind != pipe.Refresh {
 				return
 			}
-			input <- p
+			if p.Kind == pipe.Input && len(p.Data) > 0 && p.Data[0] == 1 {
+				select {
+				case motion <- p:
+				default:
+					select {
+					case <-motion:
+					default:
+					}
+					select {
+					case motion <- p:
+					default:
+					}
+				}
+				continue
+			}
+			urgent <- p
 		}
 	}()
+	sendInput := func(data []byte) bool {
+		if len(data) == 0 {
+			return true
+		}
+		// 绝对鼠标定位（op 1）与按键、滚轮、键盘统一走可靠有序输入流。
+		// 客户端和接收端已经把运动合并为最新端点，不会形成洪泛；
+		// 专用无序 mouse 流在部分设备上可能尚未完成打开，导致运动包被丢弃。
+		for attempt := 0; attempt < 25; attempt++ {
+			rc := C.tailrtc_send_datachannel_binary(rtc, (*C.uint8_t)(&data[0]), C.size_t(len(data)))
+			if rc >= 0 {
+				return true
+			}
+			time.Sleep(2 * time.Millisecond)
+		}
+		return true
+	}
+	// Do not let a blocked video stdout write delay input. CrossDesk keeps
+	// input dispatch independent from rendering; the same separation is
+	// especially important when the Android decoder is briefly busy.
+	inputStop := make(chan struct{})
+	inputDone := make(chan struct{})
+	go func() {
+		defer close(inputDone)
+		for {
+			if urgent != nil {
+				select {
+				case <-inputStop:
+					return
+				case p, ok := <-urgent:
+					if !ok {
+						urgent = nil
+						continue
+					}
+					if p.Kind == pipe.Refresh {
+						C.tailrtc_request_idr(rtc)
+						continue
+					}
+					_ = sendInput(p.Data)
+					continue
+				default:
+				}
+			}
+			if urgent == nil && motion == nil {
+				return
+			}
+			select {
+			case <-inputStop:
+				return
+			case p, ok := <-urgent:
+				if !ok {
+					urgent = nil
+					continue
+				}
+				if p.Kind == pipe.Refresh {
+					C.tailrtc_request_idr(rtc)
+					continue
+				}
+				_ = sendInput(p.Data)
+			case p, ok := <-motion:
+				if !ok {
+					motion = nil
+					continue
+				}
+				_ = sendInput(p.Data)
+			}
+		}
+	}()
+	defer func() {
+		close(inputStop)
+		<-inputDone
+	}()
+
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	for {
 		select {
 		case <-ended:
 			return
-		case p, ok := <-input:
-			if !ok {
-				return
-			}
-			if p.Kind == pipe.Refresh {
-				C.tailrtc_request_idr(rtc)
-				continue
-			}
-			if C.tailrtc_send_datachannel_binary(rtc, (*C.uint8_t)(&p.Data[0]), C.size_t(len(p.Data))) < 0 {
-				return
-			}
+		case <-inputDone:
+			// stdin reached EOF, so the parent session has gone away.
+			return
 		case p := <-frames:
 			if pipe.Write(os.Stdout, p.Kind, p.Data) != nil {
+				return
+			}
+		case p := <-cursors:
+			if pipe.Write(os.Stdout, pipe.Cursor, p) != nil {
 				return
 			}
 		case <-idr:

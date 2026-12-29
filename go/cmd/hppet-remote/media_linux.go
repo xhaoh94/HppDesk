@@ -160,10 +160,24 @@ func (m *media) encoded() (videoUnit, error) {
 
 func (m *media) read(dst []byte, _ bool) (picture, error) { return m.readExtra(dst) }
 func (m *media) send(p []byte) bool {
-	return len(p) > 0 && len(p) <= 512 && !m.rx.failed.Load() && C.tailrtc_send_datachannel_binary(m.rx.rtc, (*C.uint8_t)(&p[0]), C.size_t(len(p))) >= 0
+	if len(p) == 0 || len(p) > 512 || m.rx.failed.Load() {
+		return false
+	}
+	if p[0] == 1 {
+		// Motion may be dropped while the mouse channel opens or the latest
+		// value is waiting; never turn that best-effort condition into a
+		// session failure.
+		_ = C.tailrtc_send_datachannel_motion_binary(m.rx.rtc, (*C.uint8_t)(&p[0]), C.size_t(len(p)))
+		return true
+	}
+	return C.tailrtc_send_datachannel_binary(m.rx.rtc, (*C.uint8_t)(&p[0]), C.size_t(len(p))) >= 0
 }
 
 func openMedia(local, peer string, view, control bool, codec remote.Codec) (*media, error) {
+	return openMediaWithCursor(local, peer, view, control, codec, true)
+}
+
+func openMediaWithCursor(local, peer string, view, control bool, codec remote.Codec, showCursor bool) (*media, error) {
 	path, err := codecTool(codec, view)
 	if err != nil {
 		return nil, err
@@ -184,7 +198,7 @@ func openMedia(local, peer string, view, control bool, codec remote.Codec) (*med
 		}
 		return &media{rx: rx, extraVideo: extraVideo{path: path, codec: codec, waitKey: true}}, nil
 	}
-	ptr := C.hp_open(a, b, flag(control), C.int(codec))
+	ptr := C.hp_open(a, b, flag(control), C.int(codec), flag(showCursor))
 	if ptr == nil {
 		return nil, errors.New("无法初始化 TailRTC，请检查本机地址")
 	}

@@ -1,4 +1,4 @@
-package com.ylk.hppet.vpn
+package com.hplusplus.hppdesk.vpn
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -38,10 +38,9 @@ class EasyTierVpnService : VpnService() {
         const val CHANNEL_ID = "hppet_vpn"
         const val NOTIFICATION_ID = 6
         private const val RECOVERY_NOTICE_ID = 7
-        const val ACTION_PREPARE = "com.ylk.hppet.vpn.PREPARE"
-        const val EXTRA_READY = "com.ylk.hppet.vpn.READY"
-        const val ACTION_STOP = "com.ylk.hppet.vpn.STOP"
-        private const val MAIN_APP_PACKAGE = "com.ylk.hppet"
+        const val ACTION_PREPARE = "com.hplusplus.hppdesk.vpn.PREPARE"
+        const val EXTRA_READY = "com.hplusplus.hppdesk.vpn.READY"
+        const val ACTION_STOP = "com.hplusplus.hppdesk.vpn.STOP"
         private const val EVENT_COALESCE_MS = 150L
 
         @Volatile
@@ -133,10 +132,12 @@ class EasyTierVpnService : VpnService() {
     fun hasSession(): Boolean = running || recovery.isNotEmpty()
 
     private fun sendStateChanged(recoveryFailed: Boolean = false) {
-        val change = Intent("com.ylk.hppet.vpn.action.STATE_CHANGED")
-            .setPackage(MAIN_APP_PACKAGE)
-            .putExtra("recoveryFailed", recoveryFailed)
-        sendBroadcast(change, "com.ylk.hppet.permission.CONNECT_VPN")
+        MainAppIdentity.installed(this)?.let { target ->
+            val change = Intent("com.hplusplus.hppdesk.vpn.action.STATE_CHANGED")
+                .setPackage(target)
+                .putExtra("recoveryFailed", recoveryFailed)
+            sendBroadcast(change, MainAppIdentity.CONNECT_PERMISSION)
+        }
         // 主包注册了事件回调时同步推一条，替代它的 2 秒状态轮询。
         VpnEventHub.send(eventSnapshotJson("state_changed"))
     }
@@ -180,7 +181,7 @@ class EasyTierVpnService : VpnService() {
             ACTION_PREPARE -> {
                 // VpnPlugin 在 Binder 启动前会先 startForegroundService，
                 // 这里必须立刻进入前台，满足 Android 的 5 秒限制。
-                showForegroundNotification("hppet", "正在准备组网…")
+                showForegroundNotification("HppDesk", "正在准备组网…")
                 IntentCompat.getParcelableExtra(intent, EXTRA_READY, ResultReceiver::class.java)
                     ?.send(0, null)
             }
@@ -562,7 +563,7 @@ class EasyTierVpnService : VpnService() {
             if (hasNotificationPermission()) {
                 runCatching {
                     showForegroundNotification(
-                        currentParams?.title ?: "hppet",
+                        currentParams?.title ?: "HppDesk",
                         currentParams?.text ?: "组网运行中",
                     )
                 }
@@ -631,7 +632,7 @@ class EasyTierVpnService : VpnService() {
     /** 建立 TUN 并绑定到 EasyTier，调用方需持有实例锁。 */
     private fun establishLocked(params: VpnParams) {
         val builder = Builder()
-        builder.setSession("hppet - ${params.instanceName}")
+        builder.setSession("HppDesk - ${params.instanceName}")
         builder.setMtu(params.mtu)
 
         params.ipv4s.forEach { addAddress(builder, it) }
@@ -856,7 +857,7 @@ class EasyTierVpnService : VpnService() {
     }.getOrNull()
 
     private fun openMainApp(): PendingIntent? =
-        packageManager.getLaunchIntentForPackage(MAIN_APP_PACKAGE)?.let {
+        MainAppIdentity.installed(this)?.let { packageManager.getLaunchIntentForPackage(it) }?.let {
             PendingIntent.getActivity(
                 this,
                 0,
@@ -870,7 +871,7 @@ class EasyTierVpnService : VpnService() {
         if (!hasNotificationPermission()) return
         val notice = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_vpn)
-            .setContentTitle("组网未恢复，请打开 hppet 重新连接")
+            .setContentTitle("组网未恢复，请打开 HppDesk 重新连接")
             .setContentText("请检查 VPN 占用状态、授权和已选内核")
             .setAutoCancel(true)
             .setContentIntent(openMainApp())
@@ -997,7 +998,7 @@ private data class ServiceStartArgs(
             routes = json.optJSONArray("routes").toList(),
             dns = json.optJSONArray("dns").toList(),
             mtu = json.optInt("mtu", 1300),
-            title = json.optString("title", "hppet"),
+            title = json.optString("title", "HppDesk"),
             text = json.optString("text", "组网运行中"),
             waitForIpMs = json.optLong("waitForIpMs", 30_000),
             kernelPath = json.optStringOrNull("kernelPath"),

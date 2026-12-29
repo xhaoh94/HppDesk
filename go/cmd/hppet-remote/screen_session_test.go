@@ -46,17 +46,17 @@ func TestScreenSession(t *testing.T) {
 	// If the desktop has just one output, provide a second one *before*
 	// starting the host. The remote session must never remove this output.
 	if mode == "existing" && len(before) == 1 {
-		screen, remove, err := createExtension(remote.Presets[1])
+		ext, err := createExtension(remote.Presets[1].Width, remote.Presets[1].Height)
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() {
-			if err := remove(); err != nil {
+			if err := ext.remove(); err != nil {
 				t.Error(err)
 			}
 		})
 		before = localScreens()
-		if len(before) != 2 || before[1].ID != screen.ID {
+		if len(before) != 2 || before[1].ID != ext.screen.ID {
 			t.Fatal("未准备好已有副屏")
 		}
 	}

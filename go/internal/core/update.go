@@ -21,9 +21,9 @@ import (
 
 // 桌面端自更新清单：按 0.2 的顺序依次尝试三个端点。
 var desktopUpdateEndpoints = []string{
-	"https://github.com/xhaoh94/hppet/releases/latest/download/latest.json",
-	"https://raw.githubusercontent.com/xhaoh94/hppet/main/updates/latest.json",
-	"https://cdn.jsdelivr.net/gh/xhaoh94/hppet@main/updates/latest.json",
+	"https://github.com/xhaoh94/HppDesk/releases/latest/download/latest.json",
+	"https://raw.githubusercontent.com/xhaoh94/HppDesk/main/updates/latest.json",
+	"https://cdn.jsdelivr.net/gh/xhaoh94/HppDesk@main/updates/latest.json",
 }
 
 // 更新公钥。

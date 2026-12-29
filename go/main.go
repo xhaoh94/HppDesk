@@ -7,6 +7,7 @@ import (
 	"os"
 	"runtime"
 	"slices"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -67,7 +68,23 @@ func main() {
 	}
 
 	if !mygo.App.RequestSingleInstanceLock() {
-		return
+		// 界面上的「以管理员身份重启」会先创建新实例、旧实例随后才退出：
+		// 新实例首次询问锁时可能撞上仍在退出的旧实例，若直接退出会导致重启后
+		// 没有任何窗口。带提权重启标记的新实例等旧实例释放锁后再接管。
+		if !slices.Contains(os.Args[1:], "--elevated-relaunch") {
+			return
+		}
+		locked := false
+		for range 40 {
+			time.Sleep(150 * time.Millisecond)
+			if mygo.App.RequestSingleInstanceLock() {
+				locked = true
+				break
+			}
+		}
+		if !locked {
+			return
+		}
 	}
 	if runtime.GOOS == "windows" && !mygo.IsDev() {
 		enabled, err := platform.EnsureAutoStartCurrent()

@@ -15,6 +15,7 @@
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <string.h>
 #include <sys/mman.h>
 #include <time.h>
 #include <unistd.h>
@@ -50,7 +51,7 @@ struct hp_host {
     struct zwp_virtual_keyboard_manager_v1 *km;
     struct zwlr_virtual_pointer_v1 *pointer;
     struct zwp_virtual_keyboard_v1 *keyboard;
-    bool keys[256], buttons[3], control;
+    bool keys[256], buttons[3], control, show_cursor;
     uint32_t output_id,wanted;
     shot *pending;
     struct wl_buffer *buffer;
@@ -220,11 +221,25 @@ static void handle_input(hp_host *h, const event *ev) {
         char code[64] = {0};
         memcpy(code, p+4, p[3]);
         key(h, t, dom_code_to_evdev(code), op == 5);
+    } else if (op == 9 && n == 10) {
+        // 相对鼠标移动：dx/dy 以 1/65535 屏幕为单位。
+        int32_t dx, dy;
+        memcpy(&dx, p + 2, sizeof(dx));
+        memcpy(&dy, p + 6, sizeof(dy));
+        double w = h->frame.width > 0 ? (double)h->frame.width : 1920.0;
+        double ht = h->frame.height > 0 ? (double)h->frame.height : 1080.0;
+        if (dx || dy)
+            zwlr_virtual_pointer_v1_motion(h->pointer, t,
+                wl_fixed_from_double((double)dx * w / 65535.0),
+                wl_fixed_from_double((double)dy * ht / 65535.0));
+        zwlr_virtual_pointer_v1_frame(h->pointer);
     } else if ((op == 1 && n == 10) || ((op == 2 || op == 3) && n == 11 && p[2] < 3) ||
                (op == 4 && n == 15)) {
+        // mods 最高位表示相对鼠标模式：按键与滚轮不移动远端指针。
+        bool absolute = op == 1 || ((op == 2 || op == 3) && !(p[1] & 0x80)) || (op == 4 && (p[2] & 0x02));
         const uint8_t *xy = p + (op == 1 ? 2 : 3);
         uint32_t x = xy[0] | (xy[1] << 8), y = xy[2] | (xy[3] << 8);
-        zwlr_virtual_pointer_v1_motion_absolute(h->pointer, t, x, y, 65536, 65536);
+        if (absolute) zwlr_virtual_pointer_v1_motion_absolute(h->pointer, t, x, y, 65536, 65536);
         if (op == 2 || op == 3) button(h, t, p[2], op == 2);
         if (op == 4) {
             for (unsigned i = 0; i < 2; ++i) {
@@ -383,12 +398,13 @@ int hp_publish(hp_host *h,const uint8_t *data,int len,int key,uint32_t ts) {
     return result;
 }
 
-hp_host *hp_open(const char *local, const char *peer, int control,int codec) {
+hp_host *hp_open(const char *local, const char *peer, int control,int codec,int show_cursor) {
     if(codec<0||codec>TAILRTC_CODEC_AV1)return NULL;
     hp_host *h = calloc(1, sizeof(*h));
     if (!h) return NULL;
     pthread_mutex_init(&h->mutex, NULL);
     h->control = control;
+    h->show_cursor = show_cursor != 0;
     snprintf(h->local, sizeof(h->local), "%s", local);
     snprintf(h->peer, sizeof(h->peer), "%s", peer);
     h->codec=(tailrtc_video_codec_t)codec;
@@ -411,8 +427,49 @@ int hp_state(hp_host *h) {
     return h->failed ? -1 : stats.connected && stats.datachannel_open;
 }
 
+// 关闭当前 Wayland 连接及其输入、采集资源，但保留 TailRTC 会话；
+// 切换输出时由 hp_start 重新连接目标 wl_output。
+static void close_display(hp_host *h) {
+    if (!h->display) return;
+    release_input(h);
+    free_buffer(h);
+    if (h->pending) zwlr_screencopy_frame_v1_destroy(h->pending);
+    if (h->pointer) zwlr_virtual_pointer_v1_destroy(h->pointer);
+    if (h->keyboard) zwp_virtual_keyboard_v1_destroy(h->keyboard);
+    if (h->pm) zwlr_virtual_pointer_manager_v1_destroy(h->pm);
+    if (h->km) zwp_virtual_keyboard_manager_v1_destroy(h->km);
+    if (h->capture) zwlr_screencopy_manager_v1_destroy(h->capture);
+    if (h->seat) wl_seat_destroy(h->seat);
+    if (h->output) wl_output_destroy(h->output);
+    if (h->shm) wl_shm_destroy(h->shm);
+    if (h->registry) wl_registry_destroy(h->registry);
+    wl_display_flush(h->display);
+    wl_display_disconnect(h->display);
+    h->display = NULL;
+    h->registry = NULL;
+    h->output = NULL;
+    h->output_id = 0;
+    h->shm = NULL;
+    h->seat = NULL;
+    h->capture = NULL;
+    h->pm = NULL;
+    h->km = NULL;
+    h->pointer = NULL;
+    h->keyboard = NULL;
+    h->pending = NULL;
+    memset(h->keys, 0, sizeof(h->keys));
+    memset(h->buttons, 0, sizeof(h->buttons));
+}
+
 int hp_start(hp_host *h, int w, int height, int fps, int bps, uint32_t screen) {
-    if (h->display && screen!=h->wanted) return HP_DISPLAY;
+    if (h->display && screen!=h->wanted) {
+        close_display(h);
+        h->error = 0;
+        h->raw_ready = false;
+        pthread_mutex_lock(&h->mutex);
+        h->count = 0;
+        pthread_mutex_unlock(&h->mutex);
+    }
     if (!h->display) {
         h->wanted=screen;
         int rc = connect_display(h);
@@ -447,7 +504,7 @@ int hp_step(hp_host *h) {
     int64_t now = now_us();
     if (now - h->last_frame > 5000000) return HP_STALL;
     if (!h->pending && !h->raw_ready && now >= h->due) {
-        h->pending = zwlr_screencopy_manager_v1_capture_output(h->capture, 1, h->output);
+        h->pending = zwlr_screencopy_manager_v1_capture_output(h->capture, h->show_cursor ? 1 : 0, h->output);
         if (!h->pending || zwlr_screencopy_frame_v1_add_listener(h->pending, &listener, h) < 0) return HP_CAPTURE;
         // Keep the capture cadence independent of how late this event pump ran.
         int64_t step = 1000000 / h->fps;
@@ -464,22 +521,7 @@ void hp_close(hp_host *h) {
     if (!h) return;
     h->accepting = false;
     tailrtc_destroy(h->rtc);
-    if (h->display) {
-        release_input(h);
-        free_buffer(h);
-        if (h->pending) zwlr_screencopy_frame_v1_destroy(h->pending);
-        if (h->pointer) zwlr_virtual_pointer_v1_destroy(h->pointer);
-        if (h->keyboard) zwp_virtual_keyboard_v1_destroy(h->keyboard);
-        if (h->pm) zwlr_virtual_pointer_manager_v1_destroy(h->pm);
-        if (h->km) zwp_virtual_keyboard_manager_v1_destroy(h->km);
-        if (h->capture) zwlr_screencopy_manager_v1_destroy(h->capture);
-        if (h->seat) wl_seat_destroy(h->seat);
-        if (h->output) wl_output_destroy(h->output);
-        if (h->shm) wl_shm_destroy(h->shm);
-        if (h->registry) wl_registry_destroy(h->registry);
-        wl_display_flush(h->display);
-        wl_display_disconnect(h->display);
-    }
+    close_display(h);
     pthread_mutex_destroy(&h->mutex);
     free(h);
 }

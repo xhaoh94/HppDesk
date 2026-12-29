@@ -424,7 +424,7 @@ func (a *App) overviewStats() {
 		// 与页面同样的宽度换算：窗口减侧边栏和页面内边距，再按列均分。
 		winW := ui.Current().Size().Get().Width
 		contentW := winW
-		if winW >= Breakpoint {
+		if !android || winW >= Breakpoint {
 			contentW -= 196
 		}
 		contentW -= 40

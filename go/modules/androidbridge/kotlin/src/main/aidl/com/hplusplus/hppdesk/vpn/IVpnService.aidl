@@ -1,7 +1,7 @@
-package com.ylk.hppet.vpn;
+package com.hplusplus.hppdesk.vpn;
 
 import android.os.ParcelFileDescriptor;
-import com.ylk.hppet.vpn.IVpnEventCallback;
+import com.hplusplus.hppdesk.vpn.IVpnEventCallback;
 
 interface IVpnService {
     String start(String argsJson, boolean followAppExit);

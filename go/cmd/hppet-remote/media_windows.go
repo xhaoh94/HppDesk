@@ -10,9 +10,9 @@ package main
 static const hp_api *api;
 static int load(uintptr_t sym){
     api=((const hp_api *(*)(void))sym)();
-    return api && api->version==3;
+    return api && api->version==4;
 }
-static void *create(char *a,char *b,int v,int c,int codec){return api->create(a,b,v,c,codec);}
+static void *create(char *a,char *b,int v,int c,int codec,int cursor){return api->create(a,b,v,c,codec,cursor);}
 static int capture(void *p,hp_picture *pic,unsigned char *buf,int n){return api->capture(p,pic,buf,n);}
 static int encoded(void *p,unsigned char *buf,int n,int *key){return api->encoded(p,buf,n,key);}
 static int publish(void *p,unsigned char *buf,int n,int key,uint32_t ts){return api->publish(p,buf,n,key,ts);}
@@ -59,7 +59,7 @@ func loadLibrary(path string) error {
 	if err != nil {
 		return fmt.Errorf("载入远程组件失败，请检查系统媒体功能包和安装文件 (%w)", err)
 	}
-	sym, err := windows.GetProcAddress(dll, "hppet_remote_v3")
+	sym, err := windows.GetProcAddress(dll, "hppet_remote_v4")
 	if err != nil || C.load(C.uintptr_t(sym)) == 0 {
 		return errors.New("远程组件版本不一致")
 	}
@@ -80,6 +80,10 @@ type media struct {
 }
 
 func openMedia(local, peer string, view, control bool, codec remote.Codec) (*media, error) {
+	return openMediaWithCursor(local, peer, view, control, codec, true)
+}
+
+func openMediaWithCursor(local, peer string, view, control bool, codec remote.Codec, showCursor bool) (*media, error) {
 	var path string
 	// Windows 主机优先使用 Media Foundation 硬件 HEVC；只有硬件不可用时
 	// 才回退到 FFmpeg libx265，因此不在这里提前探测 FFmpeg。
@@ -93,7 +97,7 @@ func openMedia(local, peer string, view, control bool, codec remote.Codec) (*med
 	a, b := C.CString(local), C.CString(peer)
 	defer C.free(unsafe.Pointer(a))
 	defer C.free(unsafe.Pointer(b))
-	ptr := C.create(a, b, flag(view), flag(control), C.int(codec))
+	ptr := C.create(a, b, flag(view), flag(control), C.int(codec), flag(showCursor))
 	if ptr == nil {
 		return nil, errors.New("媒体初始化失败，请检查所选网卡和 Media Foundation")
 	}

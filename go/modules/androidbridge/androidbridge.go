@@ -20,7 +20,6 @@ type Remote interface {
 	// SetOrientation applies the controller screen orientation. Supported values
 	// are auto, portrait and landscape.
 	SetOrientation(mode string) error
-	ExportSource() error
 }
 
 // VideoDecoder writes NV12 into a caller-owned direct buffer. Positive values

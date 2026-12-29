@@ -135,6 +135,44 @@ func TestSessionPermissions(t *testing.T) {
 	}
 }
 
+func TestSessionDisplayRequests(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		platform := new(testPlatform)
+		s := &Session{Quality: remote.Presets[0], Platform: platform, DisplayRequests: make(chan remote.Message, 1)}
+		packets := make(chan pipe.Packet, 1)
+		messages := make(chan remote.Message, 2)
+		var dst bytes.Buffer
+		var sent []remote.Message
+		write := func(m remote.Message) error { sent = append(sent, m); return nil }
+		type event struct {
+			name string
+			msg  remote.Message
+		}
+		var events []event
+		s.Displays = func(name string, msg remote.Message) { events = append(events, event{name, msg}) }
+		done := make(chan error, 1)
+		go func() { done <- s.play(ctx, packets, &dst, write, messages, false) }()
+		s.DisplayRequests <- remote.Message{Type: "virtual-add", Width: 1920, Height: 1080}
+		synctest.Wait()
+		if len(sent) != 1 || sent[0].Type != "virtual-add" || sent[0].Width != 1920 {
+			t.Fatalf("display request not forwarded: %+v", sent)
+		}
+		list := &remote.DisplayList{Screens: []remote.Screen{{ID: 2, Name: "主屏", Width: 1920, Height: 1080, Primary: true}}}
+		messages <- remote.Message{Type: "screens", ActiveScreen: 2, Displays: list}
+		messages <- remote.Message{Type: "screen-error", Reason: "测试错误"}
+		synctest.Wait()
+		if len(events) != 2 || events[0].name != "screens" || events[1].name != "screen-error" || events[1].msg.Reason != "测试错误" {
+			t.Fatalf("display events not delivered: %+v", events)
+		}
+		cancel()
+		if !errors.Is(<-done, context.Canceled) {
+			t.Fatal("session did not close")
+		}
+	})
+}
+
 func TestSessionVideo(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())

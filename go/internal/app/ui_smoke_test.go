@@ -363,47 +363,15 @@ func TestUIDragOverlays(t *testing.T) {
 	defer tt.Close()
 	tt.Frame()
 
-	// 配置列表拖拽：按住手柄拖到第二行，出现浮层与预览换位。
+	// 配置页卡片布局：页签按钮与卡片操作齐全，点击卡片仅切换选中配置。
 	a.Tab.Set(1)
 	tt.Frame()
-	row1, ok := a.profileRowEls["p1001"]
-	if !ok {
-		t.Fatal("profile row element missing")
+	if !tt.HasText("配置列表") || !tt.HasText("应用配置") || !tt.HasText("编辑") || !tt.HasText("外部脚本") || !tt.HasText("导出") || !tt.HasText("导入") {
+		t.Fatalf("profile cards missing: %v", tt.Texts())
 	}
-	row2, ok := a.profileRowEls["p1002"]
-	if !ok {
-		t.Fatal("profile row element missing")
-	}
-	r1 := row1.Bounds()
-	r2 := row2.Bounds()
-	if r1.W <= 0 || r2.H <= 0 {
-		t.Fatalf("rows not laid out: %+v %+v", r1, r2)
-	}
-	grip := ui.Point{X: r1.X + 23, Y: r1.Y + r1.H/2}
-	dest := ui.Point{X: grip.X, Y: r2.Y + r2.H/2}
-	tt.Press(grip, 0)
-	if !a.ProfileDrag.Peek().Active {
-		t.Fatal("profile drag did not start on handle press")
-	}
-	tt.MoveTo(dest)
-	st := a.ProfileDrag.Peek()
-	if !st.Active || st.To != 1 {
-		t.Fatalf("profile drag state: %+v", st)
-	}
-	if n := countText(tt.Texts(), "家里"); n < 2 {
-		t.Fatalf("profile drag overlay missing: count=%d texts=%v", n, tt.Texts())
-	}
-	saveShot(t, tt, "16-profile-drag")
-	tt.Release(dest)
+	saveShot(t, tt, "16-profile-cards")
+	tt.Resize(1120, 780)
 	tt.Frame()
-	tt.Frame()
-	if a.ProfileDrag.Peek().Active {
-		t.Fatal("profile drag did not finish")
-	}
-	profiles := a.Profiles.Peek()
-	if len(profiles) != 2 || profiles[0].ID != "p1002" {
-		t.Fatalf("profile order not committed: %+v", profiles)
-	}
 
 	// 鼠标按下不提起，移动超过阈值后预览换位，松手才提交。
 	tt.Resize(1120, 780)

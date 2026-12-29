@@ -14,7 +14,7 @@ import android.provider.Settings
 import android.util.Log
 import android.view.ViewConfiguration
 import androidx.core.content.FileProvider
-import com.ylk.hppet.VpnController
+import com.hplusplus.hppdesk.VpnController
 import dev.mygo.Native
 import org.json.JSONObject
 import java.io.File
@@ -63,7 +63,7 @@ private object BridgeHost {
         val file = File(dir, name)
         if (file.exists()) file.delete()
         val request = DownloadManager.Request(Uri.parse(url))
-            .setTitle("hppet $version")
+            .setTitle("HppDesk $version")
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
             .setDestinationInExternalFilesDir(activity, null, name)
             .setAllowedOverMetered(true)
@@ -358,6 +358,6 @@ private class GoAndroidBridge : Bridge {
 
 /** 服务包事件广播常量与版本门控（避免主包直接依赖服务包内部类）。 */
 private object VpnEventHubProxy {
-    const val ACTION_EVENT = "com.ylk.hppet.vpn.action.EVENT"
+    const val ACTION_EVENT = "com.hplusplus.hppdesk.vpn.action.EVENT"
     const val EXTRA_JSON = "json"
 }

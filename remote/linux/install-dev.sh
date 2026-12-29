@@ -10,7 +10,7 @@ if [[ $EUID == 0 || $(uname -sm) != "Linux x86_64" ]]; then
 fi
 (cd "$src" && sha256sum -c SHA256SUMS)
 install -d "$dst" "$HOME/.local/share/applications"
-for f in hppet-dev hppet-remote icon.png hppet-remote-source.zip; do
+for f in hppet-dev hppet-remote icon.png; do
     mode=600
     case "$f" in hppet-dev|hppet-remote) mode=700 ;; esac
     install -m "$mode" "$src/$f" "$dst/$f.new"
@@ -26,7 +26,7 @@ export XDG_CONFIG_HOME="$HOME/.config/hppet-dev"
 exec "$HOME/.local/opt/hppet-dev/hppet-dev" "$@"
 LAUNCH
 chmod 700 "$dst/start"
-cat > "$HOME/.local/share/applications/com.ylk.hppet.dev.desktop" <<DESKTOP
+cat > "$HOME/.local/share/applications/com.hplusplus.hppdesk.dev.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
 Name=hppdesk Dev
@@ -34,7 +34,7 @@ Exec="$dst/start"
 Icon=$dst/icon.png
 Terminal=false
 Categories=Network;
-StartupWMClass=com.ylk.hppet.dev
+StartupWMClass=com.hplusplus.hppdesk.dev
 DESKTOP
 cat > "$HOME/.local/share/applications/hppet-remote.desktop" <<DESKTOP
 [Desktop Entry]

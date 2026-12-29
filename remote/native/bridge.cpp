@@ -6,12 +6,55 @@
 #include "media/Desktop.h"
 #include "media/TimerResolution.h"
 #include <tailrtc.h>
-#include <deque>
 #include <atomic>
+#include <condition_variable>
+#include <cstdint>
+#include <cstring>
+#include <deque>
+#include <limits>
+#include <thread>
+
+// 合并连续相对鼠标位移（op 9），减少输入 worker 的锁屏检测与系统注入次数。
+static bool mergeRelative(std::vector<uint8_t>& dst,const uint8_t* src,size_t len){
+    if(dst.size()!=10||len!=10||dst[0]!=9||src[0]!=9) return false;
+    int32_t dx1,dy1,dx2,dy2;
+    std::memcpy(&dx1,dst.data()+2,4); std::memcpy(&dy1,dst.data()+6,4);
+    std::memcpy(&dx2,src+2,4); std::memcpy(&dy2,src+6,4);
+    auto clamp=[](int64_t v){ return v>std::numeric_limits<int32_t>::max()?std::numeric_limits<int32_t>::max():(v<std::numeric_limits<int32_t>::min()?std::numeric_limits<int32_t>::min():static_cast<int32_t>(v)); };
+    int32_t dx=clamp(static_cast<int64_t>(dx1)+dx2),dy=clamp(static_cast<int64_t>(dy1)+dy2);
+    std::memcpy(dst.data()+2,&dx,4); std::memcpy(dst.data()+6,&dy,4);
+    return true;
+}
 
 static int desktop(){
+    // Windows 11 的锁屏壁纸（时钟、日期）仍在 Default 桌面上渲染，单看输入桌面
+    // 会误判为已解锁；WTS 会话锁定标志才能可靠识别锁屏，锁屏后不再注入输入，
+    // 并让 Go 侧走系统密码解锁流程。
+    if(tv::isCurrentProcessSessionLocked()) return 0;
     auto d=tv::checkThreadInputDesktop();
     return d.attachedToInput && !d.isSecure;
+}
+
+// The RTC callback must not perform the comparatively expensive desktop query
+// or SendInput call. The worker below records the permission for its whole
+// Input operation so the sink does not repeat the same desktop query.
+static thread_local bool inputDesktopScopeKnown=false;
+static thread_local bool inputDesktopScopeAllowed=false;
+struct InputDesktopScope {
+    bool known, allowed;
+    explicit InputDesktopScope(bool value)
+        : known(inputDesktopScopeKnown), allowed(inputDesktopScopeAllowed) {
+        inputDesktopScopeKnown=true;
+        inputDesktopScopeAllowed=value;
+    }
+    ~InputDesktopScope() {
+        inputDesktopScopeKnown=known;
+        inputDesktopScopeAllowed=allowed;
+    }
+};
+static void sendDesktopInputs(void*,UINT count,const INPUT* events){
+    const bool allowed=inputDesktopScopeKnown ? inputDesktopScopeAllowed : desktop();
+    if(allowed) SendInput(count,const_cast<INPUT*>(events),sizeof(INPUT));
 }
 
 struct Frame {std::vector<uint8_t> data; uint32_t ts; int key;};
@@ -22,7 +65,7 @@ struct Session {
     std::unique_ptr<tv::Desktop> raw;
     tv::ComPtr<ID3D11Texture2D> staging;
     bool captured{};
-    bool viewer{},control{},software{},com{},mf{},needsKey{true};
+    bool viewer{},control{},showCursor{},software{},com{},mf{},needsKey{true};
     int errors{};
     std::atomic_bool stopped{},active{};
     std::atomic_int bitrate{};
@@ -35,12 +78,120 @@ struct Session {
     std::unique_ptr<tv::ScopedTimerResolution> timer;
     tv::H264Profile h264Profile{tv::H264Profile::Baseline};
     std::string h264LevelId{"42e03c"};
-    tv::Input input{RECT{},[](void*,UINT count,const INPUT* events){
-        if(desktop()) SendInput(count,const_cast<INPUT*>(events),sizeof(INPUT));
-    }};
+    std::mutex inputQueueLock;
+    std::condition_variable inputQueueWake;
+    std::deque<std::vector<uint8_t>> inputUrgent;
+    std::vector<uint8_t> inputMotion;
+    bool inputWorkerStop{};
+    std::thread inputWorker;
+    tv::Input input{RECT{},sendDesktopInputs};
+    std::mutex cursorLock;
+    std::string cursorShape{"default"};
+    bool cursorEmbedded{},cursorShapeDirty{true},cursorEmbeddedDirty{true};
+
+    void setCursorShape(const char *shape){
+        if(!shape || !control || viewer) return;
+        std::lock_guard guard(cursorLock);
+        if(cursorShape!=shape){ cursorShape=shape; cursorShapeDirty=true; }
+    }
+    void setCursorEmbedded(bool embedded){
+        if(!control || viewer) return;
+        std::lock_guard guard(cursorLock);
+        if(cursorEmbedded!=embedded){ cursorEmbedded=embedded; cursorEmbeddedDirty=true; }
+    }
+    // 与 TailRemote 相同：通过输入数据通道发送 0x10 嵌入标志和 0x11 光标形状，
+    // 控制端据此在本地切换箭头/手型/I 形/缩放等光标。
+    void flushCursor(){
+        if(viewer || !control || !rtc || stopped.load()) return;
+        std::lock_guard guard(cursorLock);
+        if(cursorEmbeddedDirty){
+            const uint8_t f[2]={0x10,cursorEmbedded?uint8_t{1}:uint8_t{0}};
+            if(tailrtc_send_datachannel_binary(rtc,f,2)>=0) cursorEmbeddedDirty=false;
+        }
+        if(cursorShapeDirty){
+            const size_t n=std::min<size_t>(cursorShape.size(),255u);
+            std::vector<uint8_t> f(2u+n);
+            f[0]=0x11; f[1]=static_cast<uint8_t>(n);
+            if(n) std::memcpy(f.data()+2,cursorShape.data(),n);
+            if(tailrtc_send_datachannel_binary(rtc,f.data(),static_cast<int>(f.size()))>=0) cursorShapeDirty=false;
+        }
+    }
+
+    void startInputWorker(){
+        if(!control) return;
+        inputWorker=std::thread([this]{
+            for(;;){
+                {
+                    std::unique_lock guard(inputQueueLock);
+                    inputQueueWake.wait(guard,[this]{
+                        return inputWorkerStop || !inputUrgent.empty() || !inputMotion.empty();
+                    });
+                    if(inputWorkerStop && inputUrgent.empty() && inputMotion.empty()) return;
+                }
+                // 一次唤醒只做一次桌面/锁屏检测，再批处理当前排队的所有输入，
+                // 避免每个鼠标移动包都调用 WTS/OpenInputDesktop 堆积延迟。
+                const bool allowed=desktop();
+                InputDesktopScope scope(allowed);
+                for(;;){
+                    std::vector<uint8_t> packet;
+                    {
+                        std::lock_guard guard(inputQueueLock);
+                        if(inputUrgent.empty() && inputMotion.empty()) break;
+                        if(!inputUrgent.empty()){
+                            packet=std::move(inputUrgent.front());
+                            inputUrgent.pop_front();
+                        }else{
+                            packet=std::move(inputMotion);
+                            inputMotion.clear();
+                        }
+                    }
+                    if(packet.size()==1 && packet[0]==0){
+                        // Clear local state even on the secure desktop, but the
+                        // scoped sink prevents any injection there.
+                        input.release();
+                        continue;
+                    }
+                    if(!allowed || packet.size()>512 || packet.empty() || packet[0]<1 || packet[0]>9)
+                        continue;
+                    input.receiveBinary(packet.data(),packet.size());
+                }
+            }
+        });
+    }
+    void stopInputWorker(){
+        if(!inputWorker.joinable()) return;
+        {
+            std::lock_guard guard(inputQueueLock);
+            inputWorkerStop=true;
+            inputUrgent.clear();
+            inputMotion.clear();
+        }
+        inputQueueWake.notify_one();
+        inputWorker.join();
+    }
+    void queueInput(const uint8_t* data,size_t len){
+        if(!data || len==0 || len>512 || (data[0]!=0 && (data[0]<1 || data[0]>9))) return;
+        std::lock_guard guard(inputQueueLock);
+        if(inputWorkerStop) return;
+        if(data[0]==1){
+            inputMotion.assign(data,data+len);
+        }else if(data[0]==9 && !inputUrgent.empty() && mergeRelative(inputUrgent.back(),data,len)){
+            // 连续相对位移已在队列尾部合并，无需新增队列项。
+        }else{
+            if(inputUrgent.size()>=128){
+                // Match CrossDesk's overflow policy: discard stale control
+                // work and repair all held state before accepting the new edge.
+                inputUrgent.clear();
+                inputUrgent.push_back(std::vector<uint8_t>{0});
+            }
+            inputUrgent.emplace_back(data,data+len);
+        }
+        inputQueueWake.notify_one();
+    }
     ~Session(){
         stopped=true;
         active=false;
+        stopInputWorker();
         input.close();
         video.reset();
         timer.reset();
@@ -100,7 +251,7 @@ struct Session {
     }
 };
 
-static void *create(const char *local,const char *peer,int viewer,int control,int codec){
+static void *create(const char *local,const char *peer,int viewer,int control,int codec,int showCursor){
     if(codec<0 || codec>TAILRTC_CODEC_AV1)return nullptr;
     auto s=std::make_unique<Session>();
     HRESULT hr=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
@@ -110,6 +261,8 @@ static void *create(const char *local,const char *peer,int viewer,int control,in
     s->mf=true;
     s->timer=std::make_unique<tv::ScopedTimerResolution>(1);
     s->local=local; s->peer=peer; s->viewer=viewer!=0; s->control=control!=0;
+    s->showCursor=showCursor!=0;
+    s->stats->showCursor=s->showCursor;
     tailrtc_config_t c{};
     c.video_codec=s->codec=static_cast<tailrtc_video_codec_t>(codec);
     c.user_data=s.get();
@@ -125,13 +278,18 @@ static void *create(const char *local,const char *peer,int viewer,int control,in
         c.on_datachannel_message=[](void *ud,const uint8_t *p,size_t n){
             auto &s=*static_cast<Session*>(ud);
             if(!n || !s.control || !s.active || s.stopped) return;
-            if(!desktop()){s.stopped=true;return;}
-            if(n==1 && p[0]==0) s.input.release();
-            else if(n<=512 && p[0]>=1 && p[0]<=7) s.input.receiveBinary(p,n);
+            // Android 控制端不负责解锁 Windows。把输入复制到独立
+            // worker；安全桌面检查和 SendInput 都不能阻塞 RTC I/O 线程。
+            if(n==1 && p[0]==0) {
+                s.queueInput(p,n);
+                return;
+            }
+            if(n<=512 && p[0]>=1 && p[0]<=9) s.queueInput(p,n);
         };
     }
     s->rtc=tailrtc_create(&c);
     if(!s->rtc) return nullptr;
+    s->startInputWorker();
     return s.release();
 }
 static std::string h264LevelFromSDP(const char *sdp){
@@ -168,7 +326,7 @@ static int stream(void *handle,int width,int height,int fps,int bps,uint32_t scr
     if(it==displays.end()) return -2;
     s.input.setBounds(it->bounds);
     s.stats->captureFps=fps;
-    s.stats->showCursor=true;
+    s.stats->showCursor=s.showCursor;
     s.stats->forceKeyFrame=true;
     s.stats->maxBitrate=bps;
     tailrtc_set_bitrate_limits(s.rtc,300000,bps);
@@ -193,10 +351,13 @@ static int stream(void *handle,int width,int height,int fps,int bps,uint32_t scr
         nativeHevc ? tv::H264Profile::Baseline : s.h264Profile,policy,bps,
         [&s](const tv::EncodedPacket &p,uint32_t ts){
             if(s.stopped || !desktop()){ s.stopped=true; return; }
+            s.flushCursor();
             tailrtc_video_frame_t f{};
             f.codec=s.codec; f.data=p.data; f.len=p.size; f.rtp_timestamp_90khz=ts; f.is_keyframe=p.key;
             if(tailrtc_send_video_frame_ex(s.rtc,&f)<0) s.stats->forceKeyFrame=true;
-        },[&s](RECT bounds){s.input.setBounds(bounds);},[&s](){s.stopped=true;});
+        },[&s](RECT bounds){s.input.setBounds(bounds);},[&s](){s.stopped=true;},
+        [&s](bool embedded){s.setCursorEmbedded(embedded);s.flushCursor();},
+        [&s](const char *shape){s.setCursorShape(shape);s.flushCursor();});
     s.active=true;
     return nativeHevc ? 1 : 0;
 }
@@ -206,9 +367,12 @@ static int capture(void *handle,hp_picture *pic,uint8_t *dst,int cap){
     auto &s=*static_cast<Session*>(handle);
     if(!s.raw||s.stopped||!desktop())return -1;
     auto &d=*s.raw;
-    const auto result=d.captureFrame(0,true);
+    const auto result=d.captureFrame(0,s.showCursor);
     if(result==tv::CaptureResult::Frame)s.captured=true;
     else if(result!=tv::CaptureResult::Timeout)return -1;
+    s.setCursorShape(d.cursorShape());
+    s.setCursorEmbedded(d.cursorEmbedded());
+    s.flushCursor();
     if(!s.captured)return 0;
     const int w=d.width(),h=d.height();
     if(w<2||h<2||w>3840||h>2160||w%2||h%2||cap<w*h*3/2||!desktop())return -1;
@@ -263,6 +427,12 @@ static int poll(void *handle,hp_picture *pic,uint8_t *dst,int cap,int gpu){
 static int sendInput(void *handle,const uint8_t *p,int n){
     auto &s=*static_cast<Session*>(handle);
     if(!s.viewer || !s.control || s.stopped || n<=0 || n>512) return -1;
+    if(p[0]==1){
+        // Motion is lossy by design. A channel-opening race or a full
+        // latest-value slot must never tear down the video session.
+        (void)tailrtc_send_datachannel_motion_binary(s.rtc,p,n);
+        return 0;
+    }
     return tailrtc_send_datachannel_binary(s.rtc,p,n);
 }
 static void stats(void *handle,hp_stats *out){
@@ -274,7 +444,7 @@ static void stats(void *handle,hp_stats *out){
     if(int b=s.bitrate.exchange(0);b>0 && s.video) s.video->setTargetBitrate(std::min(b,s.stats->maxBitrate));
 }
 static void destroy(void *handle){delete static_cast<Session*>(handle);}
-extern "C" __declspec(dllexport) const hp_api *hppet_remote_v3(){
-    static const hp_api api={3,create,signalSDP,stream,poll,sendInput,stats,destroy,desktop,capture,encoded,publish};
+extern "C" __declspec(dllexport) const hp_api *hppet_remote_v4(){
+    static const hp_api api={4,create,signalSDP,stream,poll,sendInput,stats,destroy,desktop,capture,encoded,publish};
     return &api;
 }

@@ -11,12 +11,27 @@ import (
 	"fmt"
 	"net"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"hppet/internal/remote"
 )
+
+// hostLANIPs 返回本机可被局域网访问的私有 IPv4，主网卡优先。
+func hostLANIPs() []string {
+	out := make([]string, 0, 4)
+	for _, l := range remote.LANs("") {
+		if ip := l.IP(); ip != "" && !slices.Contains(out, ip) {
+			out = append(out, ip)
+			if len(out) == 8 {
+				break
+			}
+		}
+	}
+	return out
+}
 
 // A reservation covers failed and in-flight logins. Successful logins clear
 // their own source address. All state expires within one minute.
@@ -92,9 +107,29 @@ func (h *host) refresh(peers []remote.Peer) {
 	}
 }
 
+// lanReady 判断当前监听模式依赖的网卡是否仍然有效。监听全部地址（默认全 IP
+// 可访问）使用通配监听，不因局域网网卡增删而暂停。
+func (h *host) lanReady() bool {
+	return !h.lan.Enabled() || h.lan.All || h.lan.Current()
+}
+
 func (h *host) find(ip string) (remote.Peer, bool) {
-	if h.lan.Prefix.IsValid() {
-		return remote.Peer{ID: "lan", IP: ip, Name: "局域网设备"}, h.lan.Allows(ip)
+	if h.lan.Enabled() {
+		// 默认全 IP 可访问时优先识别已知组网节点，其余私有 IPv4 来源按局域网设备处理；
+		// 本机地址除外。
+		if h.lan.All && ip != h.local {
+			h.mu.RLock()
+			p, ok := h.peers[ip]
+			h.mu.RUnlock()
+			if ok {
+				return p, true
+			}
+		}
+		ok := h.lan.Allows(ip)
+		if h.lan.All && ip == h.local {
+			ok = false
+		}
+		return remote.Peer{ID: "lan", IP: ip, Name: "局域网设备"}, ok
 	}
 	h.mu.RLock()
 	defer h.mu.RUnlock()
@@ -142,7 +177,16 @@ func (h *host) accept(ctx context.Context, ln net.Listener, cfg *tls.Config, in 
 			if err != nil {
 				return
 			}
-			respond := func(kind string) { _ = json.NewEncoder(c).Encode(remote.Message{Type: kind, Platform: runtime.GOOS}) }
+			respond := func(kind string) {
+				m := remote.Message{Type: kind, Platform: runtime.GOOS}
+				if addr, ok := raw.RemoteAddr().(*net.TCPAddr); ok && addr.IP != nil {
+					m.PeerIP = addr.IP.String()
+				}
+				if h.lan.Enabled() {
+					m.LANIPs = hostLANIPs()
+				}
+				_ = json.NewEncoder(c).Encode(m)
+			}
 			if msg.Type == "probe" {
 				if h.busy.Load() || h.unlocking.Load() {
 					respond("busy")
@@ -187,7 +231,20 @@ func (h *host) accept(ctx context.Context, ln net.Listener, cfg *tls.Config, in 
 				respond("authenticated")
 			}
 			msg, err = reader.Next()
-			if err != nil || msg.Type != "offer" || !msg.Quality.Valid() || msg.SDP == "" {
+			if err != nil {
+				return
+			}
+			// 已认证的连接可请求一次网络唤醒包，由本机在同一网段的接口上发出，
+			// 供控制端在目标关机时通过组网内的在线节点代为唤醒；随后关闭连接。
+			if msg.Type == "wake" {
+				if h.control && remote.SendWake(msg.WakeMAC, msg.WakeIP) {
+					respond("woke")
+				} else {
+					respond("wake-failed")
+				}
+				return
+			}
+			if msg.Type != "offer" || !msg.Quality.Valid() || msg.SDP == "" {
 				return
 			}
 			if !h.busy.CompareAndSwap(false, true) {
@@ -212,7 +269,7 @@ func (h *host) unlockSystem(ctx context.Context, c *tls.Conn, reader remote.Read
 	defer h.unlocking.Store(false)
 	check := func() bool {
 		p, ok := h.find(peer.IP)
-		return ctx.Err() == nil && ok && p.ID == peer.ID && !h.busy.Load() && (!h.lan.Prefix.IsValid() || h.lan.Current())
+		return ctx.Err() == nil && ok && p.ID == peer.ID && !h.busy.Load() && h.lanReady()
 	}
 	if !check() {
 		return false
@@ -268,6 +325,9 @@ func listenHost(ctx context.Context, local string) (net.Listener, error) {
 }
 
 func listenError(local string, err error) error {
+	if local == "0.0.0.0" {
+		local = "所有局域网地址"
+	}
 	switch {
 	case isAddrInUse(err):
 		return fmt.Errorf("无法在本机地址启用远程服务：端口 %d 已被占用，请关闭占用该端口的程序后重试 (%w)", remote.Port, err)
@@ -281,6 +341,13 @@ func listenError(local string, err error) error {
 }
 
 func serve(ctx context.Context, c remote.Command, cmds <-chan remote.Command) error {
+	if c.KeepAwake {
+		if stop, e := remote.PreventSleep(); e != nil {
+			notify(remote.Event{State: "warning", Detail: "保持唤醒未生效：" + e.Error()})
+		} else {
+			defer stop()
+		}
+	}
 	password, err := remote.LoadPassword(c.Credential)
 	if err != nil {
 		return err
@@ -289,12 +356,17 @@ func serve(ctx context.Context, c remote.Command, cmds <-chan remote.Command) er
 	if err != nil {
 		return err
 	}
-	ln, err := listenHost(ctx, c.Local)
+	bind := c.Local
+	if c.LAN.All {
+		// 监听全部局域网地址：绑定通配地址，交给每个会话从连接本地地址取网卡 IP。
+		bind = "0.0.0.0"
+	}
+	ln, err := listenHost(ctx, bind)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil
 		}
-		return listenError(c.Local, err)
+		return listenError(bind, err)
 	}
 	defer ln.Close()
 	unlock := c.Control && c.Unlock && remote.SystemUnlockSupported()
@@ -358,7 +430,7 @@ func (h *host) session(ctx context.Context, req request, cmds <-chan remote.Comm
 	if !valid() {
 		return nil
 	}
-	if ctx.Err() != nil || !activeDesktop() || h.lan.Prefix.IsValid() && !h.lan.Current() {
+	if ctx.Err() != nil || !activeDesktop() || !h.lanReady() {
 		put(req.conn, remote.Message{Type: "busy"})
 		return nil
 	}
@@ -367,17 +439,27 @@ func (h *host) session(ctx context.Context, req request, cmds <-chan remote.Comm
 	msgs := incoming(ctx, req.reader)
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	m, err := openMedia(h.local, req.peer.IP, false, control, req.offer.Quality.Codec)
+	mediaLocal := h.local
+	if h.lan.All {
+		// 连接被系统转发到哪张网卡，媒体就绑定哪个本机地址。
+		if addr, ok := req.conn.LocalAddr().(*net.TCPAddr); ok && addr.IP != nil && addr.IP.To4() != nil {
+			mediaLocal = addr.IP.To4().String()
+		}
+	}
+	showCursor := req.offer.ShowCursor == nil || *req.offer.ShowCursor
+	m, err := openMediaWithCursor(mediaLocal, req.peer.IP, false, control, req.offer.Quality.Codec, showCursor)
 	if err != nil {
 		if errors.Is(err, errVideoCodec) {
 			_ = put(req.conn, remote.Message{Type: "codec-unavailable"})
 		}
 		return err
 	}
-	outputs := hostOutputs{conn: req.conn, local: h.local, peer: req.peer.IP, q: req.offer.Quality, control: control, links: make(map[uint32]*hostOutput)}
+	outputs := hostOutputs{conn: req.conn, local: mediaLocal, peer: req.peer.IP, q: req.offer.Quality, control: control, showCursor: showCursor, links: make(map[uint32]*hostOutput)}
+	mainScreen := uint32(0)
 	if screens := localScreens(); len(screens) > 0 {
 		outputs.main = screens[0].ID
 		m.screen = outputs.main
+		mainScreen = outputs.main
 	}
 	streaming := false
 	// 控制端可在 offer/prefs 中请求隐私屏与断开后锁屏；被控端只给有键鼠权限的会话。
@@ -398,8 +480,9 @@ func (h *host) session(ctx context.Context, req request, cmds <-chan remote.Comm
 	}
 	defer func() {
 		// 先关闭采集和输入，再请求系统锁屏，最后恢复本机显示。
-		outputs.close()
+		// 主采集必须先停止，才能安全移除它正在采集的虚拟桌面。
 		m.close()
+		outputs.close()
 		// 不再用 activeDesktop() 拦截这里的锁屏请求；断开时桌面状态可能已经
 		// 被采集线程改变，但 Windows/Linux 的锁屏实现会自行做最终状态校验。
 		if streaming && lockAfter {
@@ -417,8 +500,10 @@ func (h *host) session(ctx context.Context, req request, cmds <-chan remote.Comm
 	}
 	if err = put(req.conn, remote.Message{
 		Type: "answer", SDP: answer, Displays: outputs.list(), Control: control,
-		Version: releaseVersion, Platform: runtime.GOOS, Clipboard: control && h.clipboard,
+		ActiveScreen: mainScreen,
+		Version:      releaseVersion, Platform: runtime.GOOS, Clipboard: control && h.clipboard,
 		PrivacySupported: privacySupported(), LockAfterSupported: lockAfterSupported(),
+		Wake: remote.LocalWakeAdapters(),
 	}); err != nil {
 		return err
 	}
@@ -459,6 +544,23 @@ func (h *host) session(ctx context.Context, req request, cmds <-chan remote.Comm
 	var pump <-chan time.Time
 	req.conn.SetReadDeadline(start.Add(12 * time.Second))
 	change := time.Time{}
+	switchMain := func(id uint32) error {
+		if id == 0 || id == mainScreen {
+			return nil
+		}
+		old := mainScreen
+		m.screen = id
+		if err := m.stream(req.offer.Quality); err != nil {
+			m.screen = old
+			_ = m.stream(req.offer.Quality)
+			return err
+		}
+		mainScreen = id
+		return nil
+	}
+	screenError := func(reason string) error {
+		return put(req.conn, remote.Message{Type: "screen-error", Reason: reason, Displays: outputs.list(), ActiveScreen: mainScreen})
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -534,19 +636,83 @@ func (h *host) session(ctx context.Context, req request, cmds <-chan remote.Comm
 						return e
 					}
 				}
-			case "screen-offer", "screen-close", "screens":
-				if !streaming || !valid() || !activeDesktop() || (h.lan.Prefix.IsValid() && !h.lan.Current()) {
+			case "screen-offer", "screen-close", "screens", "screen-switch", "virtual-add", "virtual-resize", "virtual-remove":
+				if !streaming || !valid() || !activeDesktop() || !h.lanReady() {
 					return errors.New("已停止共享屏幕")
 				}
 				switch msg.Type {
 				case "screens":
-					err = put(req.conn, remote.Message{Type: "screens", Displays: outputs.list()})
+					err = put(req.conn, remote.Message{Type: "screens", Displays: outputs.list(), ActiveScreen: mainScreen})
 				case "screen-offer":
 					err = outputs.open(msg)
 				case "screen-close":
 					if outputs.links[msg.StreamID] != nil {
 						err = outputs.drop(msg.StreamID, "")
 					}
+				case "screen-switch":
+					list := outputs.list()
+					if !list.Valid() || !hasScreen(list.Screens, msg.ScreenID) {
+						err = screenError("所选虚拟桌面不可用")
+						break
+					}
+					if switchErr := switchMain(msg.ScreenID); switchErr != nil {
+						err = screenError("无法切换到所选虚拟桌面：" + switchErr.Error())
+						break
+					}
+					err = put(req.conn, remote.Message{Type: "screen-switched", ScreenID: msg.ScreenID, ActiveScreen: mainScreen, Displays: outputs.list()})
+				case "virtual-add":
+					if !control {
+						err = screenError("需要键鼠控制权限才能新增虚拟桌面")
+						break
+					}
+					screen, e := outputs.addVirtual(msg.Width, msg.Height, true)
+					if e != nil {
+						err = screenError(e.Error())
+						break
+					}
+					err = put(req.conn, remote.Message{Type: "virtual-added", ScreenID: screen.ID, Width: screen.Width, Height: screen.Height, ActiveScreen: mainScreen, Displays: outputs.list()})
+				case "virtual-resize":
+					if !control {
+						err = screenError("需要键鼠控制权限才能调整虚拟桌面")
+						break
+					}
+					if outputs.virtualByID(msg.ScreenID) == nil {
+						err = screenError("虚拟桌面不存在")
+						break
+					}
+					screen, e := outputs.resizeVirtual(msg.ScreenID, msg.Width, msg.Height)
+					if e != nil {
+						err = screenError(e.Error())
+						break
+					}
+					if mainScreen == msg.ScreenID {
+						if e := m.stream(req.offer.Quality); e != nil {
+							_ = switchMain(outputs.main)
+							err = screenError("无法应用虚拟桌面分辨率")
+							break
+						}
+					}
+					err = put(req.conn, remote.Message{Type: "virtual-updated", ScreenID: screen.ID, Width: screen.Width, Height: screen.Height, ActiveScreen: mainScreen, Displays: outputs.list()})
+				case "virtual-remove":
+					if !control {
+						err = screenError("需要键鼠控制权限才能移除虚拟桌面")
+						break
+					}
+					if outputs.virtualByID(msg.ScreenID) == nil {
+						err = screenError("虚拟桌面不存在")
+						break
+					}
+					if mainScreen == msg.ScreenID {
+						if switchMain(outputs.main) != nil {
+							err = screenError("无法切回主屏幕")
+							break
+						}
+					}
+					if e := outputs.removeVirtual(msg.ScreenID); e != nil {
+						err = screenError(e.Error())
+						break
+					}
+					err = put(req.conn, remote.Message{Type: "virtual-removed", ScreenID: msg.ScreenID, ActiveScreen: mainScreen, Displays: outputs.list()})
 				}
 				if err != nil {
 					return err
@@ -574,6 +740,23 @@ func (h *host) session(ctx context.Context, req request, cmds <-chan remote.Comm
 						}
 					}
 				}
+			case "power":
+				// 重启与关机只在已授权键鼠控制的会话中允许，由被控端的本机
+				// 系统工具执行；先回复再延迟动作，让响应有机会到达控制端。
+				if !control || (msg.Power != "restart" && msg.Power != "shutdown") || !remote.PowerSupported() {
+					_ = put(req.conn, remote.Message{Type: "power-failed"})
+					continue
+				}
+				if put(req.conn, remote.Message{Type: "power-ok"}) != nil {
+					return nil
+				}
+				lockAfter = false
+				action := msg.Power
+				go func() {
+					time.Sleep(600 * time.Millisecond)
+					_ = remote.PowerAction(action)
+				}()
+				return nil
 			case "quality":
 				if !msg.Quality.Valid() || msg.Quality.Codec != req.offer.Quality.Codec || time.Since(change) < 500*time.Millisecond {
 					return errors.New("无效的画质请求")

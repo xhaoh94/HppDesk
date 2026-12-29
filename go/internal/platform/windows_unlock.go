@@ -28,7 +28,7 @@ func HandleWindowsUnlockMaintenance(arg string) bool {
 		return false
 	}
 	if !IsElevated() {
-		if err := relaunchAsAdmin(true); err != nil {
+		if err := relaunchAsAdmin(true, false); err != nil {
 			os.Exit(1)
 		}
 		return true

@@ -136,6 +136,8 @@ type Settings struct {
 	RemotePrivacy     bool                          `json:"remotePrivacy,omitempty"`
 	RemoteUnlock      bool                          `json:"remoteUnlock,omitempty"`
 	RemoteLockAfter   bool                          `json:"remoteLockAfter,omitempty"`
+	// RemoteKeepAwake 让被控端在远程服务运行期间阻止系统空闲睡眠。
+	RemoteKeepAwake bool `json:"remoteKeepAwake,omitempty"`
 	// PeerOrder 是用户拖拽后的节点顺序（peer id / hostname）。
 	PeerOrder []string `json:"peerOrder"`
 }

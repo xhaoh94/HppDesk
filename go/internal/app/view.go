@@ -271,8 +271,8 @@ func (a *App) shell(c *ui.Context) {
 		return
 	}
 	width := c.Size().Get().Width
-	if width < Breakpoint {
-		// 对齐 0.2：窄窗口（含 Android 手机）没有顶部栏，只有提示条 + 内容 + 底部页签。
+	if a.isAndroid() && width < Breakpoint {
+		// 仅 Android 手机使用底部页签；桌面端无论窗口宽高都固定左侧边栏。
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background)).Children(func() {
 			a.warnBanner()
 			a.content()
@@ -322,7 +322,7 @@ func (a *App) warnBanner() {
 
 // relaunchAsAdmin 以管理员身份重启应用；成功后退出当前进程。
 func (a *App) relaunchAsAdmin() {
-	if err := platform.RelaunchAsAdmin(); err != nil {
+	if err := platform.RelaunchAsAdminUI(); err != nil {
 		a.notify(err.Error())
 		return
 	}
@@ -342,28 +342,38 @@ func (a *App) switchTab(i int) {
 	a.onTabChanged()
 }
 
-// titleBar 复刻 0.2：当前页签名 + 竖线 + 连接状态点 + 窗口按钮。
+// connectionPill 是「● 已连接 / 未连接」状态胶囊，标题栏与移动端远程页头共用。
+func (a *App) connectionPill() {
+	ui.Row().Style(s.Dynamic(func() s.Attr {
+		if a.Running.Get() {
+			return s.Of(s.Background(remoteGreenBg))
+		}
+		return s.Of(s.Background(remoteIdleBg))
+	}), s.Padding(3, 8), s.Radius(999), s.Gap(5), s.Align(s.Center), s.Shrink(0)).Children(func() {
+		ui.Dynamic(func() {
+			color := remoteFaint
+			if a.Running.Get() {
+				color = remoteGreen
+			}
+			ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(color))
+		})
+		ui.Dynamic(func() {
+			if a.Running.Get() {
+				ui.Text("已连接").Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(remoteGreenFg), s.MaxLines(1))
+			} else {
+				ui.Text("未连接").Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(remoteMuted), s.MaxLines(1))
+			}
+		})
+	})
+}
+
+// titleBar 复刻 0.2：当前页签名 + 连接状态胶囊 + 窗口按钮。
 func (a *App) titleBar() {
 	ui.Row().DragWindow().Style(titleBarStyle).Children(func() {
 		ui.Dynamic(func() {
-			ui.Text(tabNames[a.Tab.Get()]).Style(s.Of(s.FontSize(13), s.TextColor(cDim)))
+			ui.Text(tabNames[a.Tab.Get()]).Style(s.Of(s.FontSize(13.5), s.FontWeight(s.Medium), s.TextColor(cDim)))
 		})
-		ui.Box().Style(s.Of(s.Width(1), s.Height(12), s.Background(s.Palette.Border)))
-		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-			ui.Box().Style(s.Dynamic(func() s.Attr {
-				if a.Running.Get() {
-					return s.Of(s.Width(6), s.Height(6), s.Radius(3), s.Background(s.Palette.Success))
-				}
-				return s.Of(s.Width(6), s.Height(6), s.Radius(3), s.Background(s.Palette.TextMuted.Alpha(0.6)))
-			}))
-			ui.Dynamic(func() {
-				if a.Running.Get() {
-					ui.Text("已连接").Style(s.Of(s.FontSize(13), s.TextColor(s.Palette.Success)))
-				} else {
-					ui.Text("未连接").Style(s.Of(s.FontSize(13), s.TextColor(s.Palette.TextMuted)))
-				}
-			})
-		})
+		a.connectionPill()
 		ui.Spacer()
 		if a.isAndroid() {
 			return
@@ -464,15 +474,23 @@ func (a *App) bottomNav(c *ui.Context) {
 				s.Cursor(s.CursorPointer), s.Background(cPanel),
 			)).OnClick(func() { a.switchTab(idx) })
 			cell.Children(func() {
-				ui.Icon(navIcon(idx)).Style(s.Dynamic(func() s.Attr {
+				// 选中的页签在图标下垫一块浅色圆角底板，对应设计稿的底部导航。
+				ui.Box().Style(s.Dynamic(func() s.Attr {
 					if active() {
-						return s.Of(s.FontSize(19), s.TextColor(accent))
+						return s.Of(s.Width(46), s.Height(26), s.Radius(9), s.Background(accent.Alpha(.12)), s.Align(s.Center), s.Justify(s.Center))
 					}
-					return s.Of(s.FontSize(19), s.TextColor(s.Palette.TextMuted))
-				}))
+					return s.Of(s.Width(46), s.Height(26), s.Align(s.Center), s.Justify(s.Center))
+				})).Children(func() {
+					ui.Icon(navIcon(idx)).Style(s.Dynamic(func() s.Attr {
+						if active() {
+							return s.Of(s.FontSize(18), s.TextColor(accent))
+						}
+						return s.Of(s.FontSize(18), s.TextColor(s.Palette.TextMuted))
+					}))
+				})
 				ui.Text(label).Style(s.Dynamic(func() s.Attr {
 					if active() {
-						return s.Of(s.FontSize(11), s.TextColor(accent))
+						return s.Of(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(accent))
 					}
 					return s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 				}))
@@ -508,6 +526,8 @@ func (a *App) dialogs() {
 	a.accentPickerDialog()
 	a.hintDialog()
 	a.remotePasswordDialog()
+	a.remoteQualityDialog()
+	a.remoteWakeDialog()
 
 	alertDialog(a.SwitchConfirmOpen, "切换配置", func() string {
 		if a.switchPending == nil {

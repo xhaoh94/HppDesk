@@ -1,4 +1,4 @@
-//go:build amd64 && (windows || (linux && !android && hppet_remote))
+//go:build amd64 && (windows || (linux && !android))
 
 package remote
 
@@ -37,5 +37,33 @@ func TestSystemPasswordBinding(t *testing.T) {
 	}
 	if ForgetSystemPassword(key) != nil || HasSystemPassword(key) {
 		t.Fatal("未忘记凭据")
+	}
+}
+
+func TestManualSystemPassword(t *testing.T) {
+	t.Setenv("APPDATA", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	key := "manual|pc|10.0.0.9"
+	i := LoginInfo{Platform: "windows", Account: `PC\user`, Binding: [32]byte{9}}
+	if err := SetSystemPassword(key, []byte("manual-secret")); err != nil {
+		t.Fatal(err)
+	}
+	if !HasSystemPassword(key) || !bytes.Equal(i.SystemPassword(key), []byte("manual-secret")) {
+		t.Fatal("手动保存的锁屏密码未生效")
+	}
+	if err := UpdateSystemPassword(key, []byte("changed-manual")); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(i.SystemPassword(key), []byte("changed-manual")) {
+		t.Fatal("手动密改后未保留")
+	}
+	// 解锁时勾选保存会重新绑定当前账户，旧的手动记录不再生效。
+	if err := i.SaveSystemPassword(key, []byte("bound-secret")); err != nil {
+		t.Fatal(err)
+	}
+	other := i
+	other.Account = `PC\other`
+	if !bytes.Equal(i.SystemPassword(key), []byte("bound-secret")) || other.SystemPassword(key) != nil {
+		t.Fatal("绑定记录覆盖手动记录失败")
 	}
 }

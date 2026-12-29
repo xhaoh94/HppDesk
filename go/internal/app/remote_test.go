@@ -5,6 +5,7 @@ package app
 import (
 	"bytes"
 	"fmt"
+	"math"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -24,13 +25,14 @@ func TestRemotePage(t *testing.T) {
 	// 截图使用固定设备列表，避免定时刷新读到正在运行的本机内核。
 	a.CorePath.Set("")
 	a.Elevated.Set(true)
+	a.Running.Set(true)
 	tt.Resize(1120, 760)
 	tt.Frame()
 	if err := tt.Click("远程"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.Tab.Peek() != 2 || !tt.HasText("暂无可连接设备") || !tt.HasText("IP 连接") || !tt.HasText("最近访问") || !tt.HasText("组网内设备") || !tt.HasText("直接连接") || tt.HasText("设置密码") {
+	if a.Tab.Peek() != 2 || !tt.HasText("暂无可连接设备") || !tt.HasText("IP 直连") || !tt.HasText("最近访问") || !tt.HasText("组网内设备") || !tt.HasText("默认画质") || !tt.HasText("刷新设备") || tt.HasText("设置密码") || tt.HasExactText("直接连接") {
 		t.Fatal(tt.Texts())
 	}
 	saveShot(t, tt, "remote-empty")
@@ -53,13 +55,40 @@ func TestRemotePage(t *testing.T) {
 	a.remote.availability.Set(map[string]string{"10.126.126.2": "可连接", "10.126.126.3": "使用中", "10.126.126.4": "不可用"})
 	tt.Frame()
 	tt.Frame()
-	if !tt.HasText("可连接") || !tt.HasText("使用中") || tt.HasText("公共节点") {
+	if !tt.HasText("使用中") || !tt.HasText("2 在线") || !tt.HasText("共 3 个节点") || tt.HasText("可连接") || tt.HasText("公共节点") || tt.HasText("重试") {
 		t.Fatal(tt.Texts())
+	}
+	if !tt.HasText("直连") || !tt.HasText("12 ms") || !tt.HasText("中继") || !tt.HasText("49 ms") {
+		t.Fatal("设备行应显示路由与延迟", tt.Texts())
+	}
+	nameBox, ipCard := peerBox(t, tt, "书房工作站"), peerBox(t, tt, "IP 直连")
+	if ipCard.X <= nameBox.X || ipCard.Y < nameBox.Y-32 || ipCard.Y > nameBox.Y+32 {
+		t.Fatal("桌面端 IP 直连卡片应位于设备列表右侧且与列表顶端对齐", nameBox, ipCard)
 	}
 	if tt.HasText("192.168.1.18") || a.remote.deviceTab.Peek() == recentDevices {
 		t.Fatal("记录更新不应抢走当前组网页签", tt.Texts())
 	}
 	saveShot(t, tt, "remote-home")
+	// 设备行的“...”操作按钮应常驻显示，无需先悬浮整行。
+	menu, ok := tt.Find("设备操作 客厅电脑")
+	if !ok {
+		t.Fatal("找不到客厅电脑的设备操作按钮")
+	}
+	img := tt.Image()
+	cx, cy := int(menu.Center().X), int(menu.Center().Y)
+	bg := img.RGBAAt(cx-7, cy-4)
+	visible := false
+	for y := cy - 5; y <= cy+5 && !visible; y++ {
+		for x := cx - 4; x <= cx+4; x++ {
+			if img.RGBAAt(x, y) != bg {
+				visible = true
+				break
+			}
+		}
+	}
+	if !visible {
+		t.Fatalf("设备操作按钮未常驻显示: %+v", menu)
+	}
 	if err := tt.Click("最近访问"); err != nil {
 		t.Fatal(err)
 	}
@@ -82,10 +111,40 @@ func TestRemotePage(t *testing.T) {
 	saveShot(t, tt, "remote-actions")
 	tt.Click("设备操作 客厅电脑")
 	tt.Frame()
-	if tt.HasText("设备设置 客厅电脑") || tt.HasText("提高码率") || !tt.HasText(qualityText(a.remote.quality.Peek())) {
-		t.Fatal("设备卡片应直接展示画质且不带画质设置", tt.Texts())
+	if tt.HasText("设备设置 客厅电脑") || tt.HasText("提高码率") || tt.HasText(qualityText(a.remote.quality.Peek())) || !tt.HasText("直连") || !tt.HasText("12 ms") {
+		t.Fatal("设备行应显示路由与延迟而不显示画质设置", tt.Texts())
 	}
 	saveShot(t, tt, "remote-card")
+	if err := tt.Click("设备操作 客厅电脑"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("修改画质"); err != nil {
+		t.Fatal(err, tt.Texts())
+	}
+	tt.Frame()
+	saveShot(t, tt, "remote-card-quality")
+	if a.remote.qualityEdit.Peek() == nil || !tt.HasText("会话画质") || !tt.HasText("视频编码") {
+		t.Fatal("设备菜单应打开居中的画质弹窗", tt.Texts())
+	}
+	key := "p1001|客厅电脑|10.126.126.3"
+	for _, label := range []string{"720p", "降低码率"} {
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err, tt.Texts())
+		}
+		tt.Frame()
+	}
+	got := a.remote.devices.Peek()[key].Quality
+	if got.Width != 1280 || got.Height != 720 || got.FPS != 60 || got.Mbps != 7 || a.Store.Settings.RemoteDevices[key].Quality != got {
+		t.Fatal("画质弹窗未保存到指定设备", got)
+	}
+	if err := tt.Click("完成"); err != nil {
+		t.Fatal(err, tt.Texts())
+	}
+	tt.Frame()
+	if a.remote.qualityEdit.Peek() != nil {
+		t.Fatal("画质弹窗未关闭")
+	}
 	tt.Resize(863, 600)
 	tt.Frame()
 	saveShot(t, tt, "remote-dev")
@@ -106,7 +165,7 @@ func TestRemotePage(t *testing.T) {
 	if a.remote.quality.Peek() != (remote.Quality{Width: 1280, Height: 720, FPS: 120, Mbps: 7}) {
 		t.Fatal("未应用独立画质选择", tt.Texts())
 	}
-	tt.Click("连接画质")
+	tt.ClickAt(ui.Point{X: 4, Y: 4})
 	tt.Frame()
 	tt.Resize(360, 780)
 	tt.Frame()
@@ -119,7 +178,7 @@ func TestRemotePage(t *testing.T) {
 	a.ThemeMode.Set("light")
 	a.remote.availability.Set(map[string]string{"10.126.126.2": "握手失败"})
 	tt.Frame()
-	if !tt.HasText("握手失败") || !tt.HasText("QUIC") || !tt.HasText("重试") {
+	if !tt.HasText("握手失败") || !tt.HasText("QUIC") || tt.HasText("重试") {
 		t.Fatal("未显示组网握手失败的处理提示", tt.Texts())
 	}
 	saveShot(t, tt, "remote-handshake")
@@ -135,8 +194,11 @@ func TestRemotePage(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.Tab.Peek() != remoteTab || !tt.HasText("设置密码") || tt.HasText("是否开启组网远程") || tt.HasExactText("组网远程") || tt.HasExactText("已关闭") || !tt.HasText("局域网访问") || tt.HasText("书房工作站") {
+	if a.Tab.Peek() != remoteTab || !tt.HasText("允许远程访问") || !tt.HasText("设置密码") || tt.HasText("是否开启组网远程") || tt.HasExactText("组网远程") || tt.HasExactText("已关闭") || tt.HasText("局域网访问") || tt.HasText("书房工作站") || tt.HasText("Windows  ·  本机") {
 		t.Fatal(tt.Texts())
+	}
+	if peerBox(t, tt, "允许远程访问").Y >= peerBox(t, tt, "访问密码").Y {
+		t.Fatal("允许远程访问应为第一项设置")
 	}
 	saveShot(t, tt, "remote-settings")
 	for _, label := range []string{"允许复制文字和文件", "共享时开启隐私屏", "断开后锁定本机"} {
@@ -150,8 +212,8 @@ func TestRemotePage(t *testing.T) {
 		t.Fatal("被控端选项未保存")
 	}
 	saveShot(t, tt, "remote-sharing-options")
-	// 组网远程开关位于本机卡片右上角，不再重复出现在远程访问设置中。
-	if err := tt.Click("开启组网访问"); err != nil {
+	// 允许远程访问开关位于远程访问设置第一项。
+	if err := tt.Click("允许远程访问"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -177,6 +239,29 @@ func TestRemotePage(t *testing.T) {
 	a.resetPeerSession()
 	if a.remote.status.Peek().State != "" || len(a.remote.availability.Peek()) != 0 {
 		t.Fatal("stale state")
+	}
+}
+
+func TestRemoteDefaultLocalTab(t *testing.T) {
+	a, tt := newTestApp(t)
+	defer tt.Close()
+	a.CorePath.Set("")
+	tt.Resize(1000, 700)
+	tt.Frame()
+	a.Tab.Set(remoteTab)
+	tt.Frame()
+	tt.Frame()
+	if a.remote.deviceTab.Peek() != localAccess {
+		t.Fatal("没有最近设备且组网未开启时应默认显示本机页签", tt.Texts())
+	}
+	a.Running.Set(true)
+	a.switchTab(settingsTab)
+	tt.Frame()
+	a.switchTab(remoteTab)
+	tt.Frame()
+	tt.Frame()
+	if a.remote.deviceTab.Peek() != networkDevices {
+		t.Fatal("组网已开启且没有最近设备时应显示组网页签", tt.Texts())
 	}
 }
 
@@ -213,15 +298,15 @@ func TestRemoteDeviceTabs(t *testing.T) {
 		t.Fatal("切换组网失败", tt.Texts())
 	}
 	saveShot(t, tt, "remote-mesh-one")
-	if tt.HasText("设备设置 xx") || tt.HasText("视频编码") || !tt.HasText("直连") || !tt.HasText(qualityText(a.remote.quality.Peek())) {
-		t.Fatal("卡片信息不完整", tt.Texts())
+	if tt.HasText("设备设置 xx") || tt.HasText("视频编码") || tt.HasText(qualityText(a.remote.quality.Peek())) || !tt.HasText("直连") || !tt.HasText("8 ms") || !tt.HasText("Linux") {
+		t.Fatal("设备行应显示平台、路由与延迟", tt.Texts())
 	}
 	if err := tt.Click("连接画质"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	saveShot(t, tt, "remote-device-quality")
-	tt.Click("连接画质")
+	tt.ClickAt(ui.Point{X: 4, Y: 4})
 	tt.Frame()
 	a.remote.availability.Set(map[string]string{ip: "可解锁"})
 	for _, w := range []float32{845, 800, 770, 460, 360, 320} {
@@ -237,7 +322,7 @@ func TestRemoteDeviceTabs(t *testing.T) {
 			}
 			tt.Frame()
 			saveShot(t, tt, "remote-mobile-quality")
-			tt.Click("连接画质")
+			tt.ClickAt(ui.Point{X: 4, Y: 4})
 			tt.Frame()
 		}
 	}
@@ -294,6 +379,11 @@ func TestRemoteQualityStable(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
+	if label, ok := tt.Find("视频编码"); !ok {
+		t.Fatal("默认画质弹窗未打开", tt.Texts())
+	} else if center := label.X - 16 + 384/2; math.Abs(float64(center-855/2)) > 2 {
+		t.Fatalf("默认画质弹窗未在界面水平居中: label=%+v center=%v", label, center)
+	}
 	positions := map[string]ui.Rect{}
 	for _, name := range []string{"连接画质", "刷新设备", "H.265", "码率滑块", "工作站", "笔记本"} {
 		positions[name] = peerBox(t, tt, name)
@@ -388,6 +478,7 @@ func TestRemoteCardPasswordMenus(t *testing.T) {
 	tt.Frame()
 	a.CorePath.Set("")
 	a.Elevated.Set(true)
+	a.Running.Set(true)
 	a.Tab.Set(remoteTab)
 	a.remote.deviceTab.Set(networkDevices)
 	id := "p1001"
@@ -413,9 +504,14 @@ func TestRemoteCardPasswordMenus(t *testing.T) {
 	}
 	tt.Frame()
 	saveShot(t, tt, "remote-actions-passwords")
-	for _, label := range []string{"复制 IP", "修改设备密码", "修改锁屏密码", "忘记锁屏密码"} {
+	for _, label := range []string{"复制 IP", "修改设备密码", "修改锁屏密码"} {
 		if !tt.HasText(label) {
 			t.Fatalf("设备菜单缺少 %s: %v", label, tt.Texts())
+		}
+	}
+	for _, label := range []string{"忘记锁屏密码", "远程开机", "首次解锁时可保存系统密码。"} {
+		if tt.HasText(label) {
+			t.Fatalf("设备菜单不应显示 %s: %v", label, tt.Texts())
 		}
 	}
 	if err := tt.Click("修改设备密码"); err != nil {
@@ -471,6 +567,32 @@ func TestRemoteCardPasswordMenus(t *testing.T) {
 	}
 	if a.remote.passwordEdit.Peek() != nil {
 		t.Fatal("锁屏密码弹窗未关闭")
+	}
+
+	// 尚未保存过系统密码时，菜单里的修改锁屏密码可直接创建记录。
+	if err := remote.ForgetSystemPassword(key); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("设备操作 archlinux"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("修改锁屏密码"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("输入该设备的锁屏密码"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("fresh-lock-789")
+	tt.Frame()
+	if err := tt.Click("保存"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got := info.SystemPassword(key); !bytes.Equal(got, []byte("fresh-lock-789")) {
+		t.Fatalf("手动保存的锁屏密码未生效: %q", got)
 	}
 }
 
@@ -531,12 +653,12 @@ func TestRemoteIPAddress(t *testing.T) {
 	defer tt.Close()
 	a.Tab.Set(remoteTab)
 	tt.Frame()
-	if err := tt.Click("输入组网或局域网 IPv4 地址"); err != nil {
+	if err := tt.Click("例如 10.144.0.20"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Type("10.0.0.1:80")
 	tt.Frame()
-	if err := tt.Click("直接连接"); err != nil {
+	if err := tt.Click("IP 直连连接"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -673,6 +795,7 @@ func TestRemoteSearch(t *testing.T) {
 	a.Peers.Set(peers)
 	a.Hidden.Set([]string{"8"})
 	a.remote.availability.Set(map[string]string{"10.1.1.7": "可连接"})
+	a.Running.Set(true)
 	a.Tab.Set(remoteTab)
 	tt.Frame()
 	first, second := peerBox(t, tt, "Office-7"), peerBox(t, tt, "Office-2")
@@ -787,14 +910,14 @@ func TestUnattendedSettings(t *testing.T) {
 	a.Peers.Set([]core.PeerInfo{{ID: "1", IPv4: "10.126.126.1", Cost: "local"}})
 	r.control.Set(false)
 	tt.Frame()
-	if err := tt.Click("开启组网访问"); err != nil {
+	if err := tt.Click("允许远程访问"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	saved := core.LoadStore(a.Store.Dir)
 	scope := saved.Settings.RemoteListen
-	if !a.matchingNetwork(scope) || scope.Control {
-		t.Fatal("view-only access not preserved")
+	if scope == nil || !scope.LAN.All || scope.Control {
+		t.Fatal("view-only all-IP access not preserved", scope)
 	}
 	if _, err := remote.LoadPassword(saved.Settings.RemoteCredential); err != nil {
 		t.Fatal(err)
@@ -803,14 +926,12 @@ func TestUnattendedSettings(t *testing.T) {
 	if err != nil || bytes.Contains(data, pw) {
 		t.Fatal("unsafe settings")
 	}
-	scope.Network += " changed"
-	if a.matchingNetwork(scope) {
-		t.Fatal("other network accepted")
-	}
 	a.Running.Set(false)
 	a.Peers.Set(nil)
 	tt.Frame()
-	if err := tt.Click("关闭远程访问"); err != nil {
+	tt.Scroll(ui.Rect{X: 560, Y: 390, W: 10, H: 10}.Center(), 0, r.scroll.MaxY())
+	tt.Frame()
+	if err := tt.Click("允许远程访问"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -823,12 +944,111 @@ func TestUnattendedSettings(t *testing.T) {
 		t.Fatal("LAN scope not preserved")
 	}
 	tt.Frame()
-	if err := tt.Click("关闭远程访问"); err != nil {
+	tt.Scroll(ui.Rect{X: 560, Y: 390, W: 10, H: 10}.Center(), 0, r.scroll.MaxY())
+	tt.Frame()
+	if err := tt.Click("允许远程访问"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	a.storeCredential(nil)
 	if len(core.LoadStore(a.Store.Dir).Settings.RemoteCredential) != 0 {
 		t.Fatal("credential not removed")
+	}
+}
+
+func TestDesktopHostAddressCard(t *testing.T) {
+	a, tt := newTestApp(t)
+	defer tt.Close()
+	a.CorePath.Set("")
+	a.Elevated.Set(true)
+	a.Running.Set(true)
+	tt.Resize(1120, 760)
+	id := "p1001"
+	a.Status.Set(core.EngineStatus{Running: true, ProfileID: &id})
+	a.Peers.Set([]core.PeerInfo{
+		{ID: "1", Hostname: "本机", IPv4: "10.144.0.3", Cost: "local"},
+		{ID: "2", Hostname: "archlinux", IPv4: "10.144.0.19", Cost: "p2p", LatMs: "8"},
+	})
+	a.remote.availability.Set(map[string]string{"10.144.0.19": "可连接"})
+	a.remote.adapters.Set([]remote.LAN{
+		{Name: "Ethernet", Index: 1, Prefix: netip.MustParsePrefix("192.168.90.168/24")},
+		{Name: "Wi-Fi", Index: 2, Prefix: netip.MustParsePrefix("192.168.100.100/24")},
+	})
+	r := a.remote
+	r.selected.Set("192.168.90.168")
+	r.passwordSet.Set(true)
+	r.resume.Set(&remote.ListenScope{LAN: remote.LAN{All: true}, Control: true})
+	r.lan = remote.LAN{All: true}
+	r.local = "192.168.90.168"
+	r.status.Set(remote.Event{State: "listening"})
+	a.Tab.Set(remoteTab)
+	tt.Frame()
+	tt.Frame()
+	// 进入远程页时 watchRemotePage 会刷新真实网卡；之后再放入固定候选地址。
+	r.adapters.Set([]remote.LAN{
+		{Name: "Ethernet", Index: 1, Prefix: netip.MustParsePrefix("192.168.90.168/24")},
+		{Name: "Wi-Fi", Index: 2, Prefix: netip.MustParsePrefix("192.168.100.100/24")},
+	})
+	r.selected.Set("192.168.90.168")
+	tt.Frame()
+	if !tt.HasText("本机地址") || !tt.HasText("192.168.90.168") || !tt.HasText("复制地址") {
+		t.Fatal("本机地址卡片未显示", tt.Texts())
+	}
+	hostTitle, ipTitle := peerBox(t, tt, "本机地址"), peerBox(t, tt, "IP 直连")
+	if ipTitle.Y <= hostTitle.Y+40 {
+		t.Fatalf("IP 直连卡片应位于本机地址卡片下方: host=%v ip=%v", hostTitle, ipTitle)
+	}
+	saveShot(t, tt, "remote-host-address")
+	if err := tt.Click("选择本机地址"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	saveShot(t, tt, "remote-host-address-menu")
+	chosen := "192.168.100.100"
+	if !tt.HasText(chosen) {
+		t.Fatal("本机地址下拉框缺少其他可选地址", tt.Texts())
+	}
+	if !tt.HasText("10.144.0.3") {
+		t.Fatal("本机地址下拉框缺少组网地址", tt.Texts())
+	}
+	if err := tt.Click(chosen); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if r.selected.Peek() != chosen || !tt.HasText(chosen) {
+		t.Fatalf("选择本机地址未生效: %q %v", r.selected.Peek(), tt.Texts())
+	}
+	// 固定侧边栏：桌面窄窗口（最小 760 宽）也不切换到底部页签。
+	tt.Resize(760, 720)
+	tt.Frame()
+	if !tt.HasText("hppdesk") || !tt.HasText("本机地址") || !tt.HasText("IP 直连") {
+		t.Fatal("窄窗口下桌面固定布局缺失", tt.Texts())
+	}
+	// 长地址在窄列中应缩小字号并完整落在选择框内。
+	address, hasAddress := tt.Find(chosen)
+	selector, hasSelector := tt.Find("选择本机地址")
+	if !hasAddress || !hasSelector || address.X < selector.X || address.X+address.W > selector.X+selector.W {
+		t.Fatalf("长地址未完整显示在下拉框内: address=%+v selector=%+v", address, selector)
+	}
+	saveShot(t, tt, "remote-host-address-narrow")
+	if err := tt.Click("选择本机地址"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("10.144.0.3"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if r.selected.Peek() != "10.144.0.3" || !tt.HasText("组网地址") || !tt.HasText("10.144.0.3") {
+		t.Fatalf("选择组网地址未生效: %q %v", r.selected.Peek(), tt.Texts())
+	}
+	// 关闭监听后独立的本机地址卡片隐藏，IP 直连回到右列顶部。
+	r.status.Set(remote.Event{})
+	tt.Frame()
+	if tt.HasText("本机地址") || tt.HasText("组网地址") || tt.HasText("10.144.0.3") {
+		t.Fatal("关闭远程访问后仍显示本机地址卡片", tt.Texts())
+	}
+	if !tt.HasText("IP 直连") {
+		t.Fatal("IP 直连卡片消失", tt.Texts())
 	}
 }

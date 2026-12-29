@@ -1,4 +1,5 @@
 #include "tailrtc_internal.h"
+#include "sctp_internal.h"
 #include "test_common.h"
 
 #include <stdlib.h>
@@ -326,6 +327,57 @@ static void handshake_synthetic_peer(tailrtc_sctp_t *server, wire_queue_t *s_to_
         CHECK(tailrtc_sctp_is_established(server) == 1);
         /* Drain COOKIE-ACK */
         s_to_c->tail = s_to_c->head;
+    }
+}
+
+static void test_abort_verification_tag(void)
+{
+    uint64_t now_ms = 120000ULL;
+    uint8_t abort_chunk[4] = {6u, 0u, 0u, 4u};
+    uint8_t pkt[64];
+
+    /* An unrelated ABORT must not close an established association. */
+    {
+        sctp_ep_t srv;
+        sctp_ep_init(&srv, 0);
+        uint32_t srv_vtag = 0u;
+        handshake_synthetic_peer(srv.sctp, srv.wire, 0x10203040u, 900u,
+                                 now_ms, &srv_vtag, NULL, 1);
+        size_t plen = build_raw_sctp_pkt(pkt, sizeof(pkt), srv_vtag ^ 1u,
+                                         abort_chunk, sizeof(abort_chunk));
+        CHECK(tailrtc_sctp_feed_packet(srv.sctp, pkt, plen, now_ms + 1u) == 0);
+        CHECK(tailrtc_sctp_is_established(srv.sctp) == 1);
+        sctp_ep_destroy(&srv);
+    }
+
+    /* RFC 4960 T=1 permits a zero verification tag for an ABORT. */
+    {
+        sctp_ep_t srv;
+        sctp_ep_init(&srv, 0);
+        uint32_t srv_vtag = 0u;
+        handshake_synthetic_peer(srv.sctp, srv.wire, 0x50607080u, 1000u,
+                                 now_ms, &srv_vtag, NULL, 1);
+        abort_chunk[1] = 1u;
+        size_t plen = build_raw_sctp_pkt(pkt, sizeof(pkt), 0u,
+                                         abort_chunk, sizeof(abort_chunk));
+        CHECK(tailrtc_sctp_feed_packet(srv.sctp, pkt, plen, now_ms + 1u) == 0);
+        CHECK(tailrtc_sctp_is_established(srv.sctp) == 0);
+        sctp_ep_destroy(&srv);
+    }
+
+    /* The current verification tag still closes the association normally. */
+    {
+        sctp_ep_t srv;
+        sctp_ep_init(&srv, 0);
+        uint32_t srv_vtag = 0u;
+        handshake_synthetic_peer(srv.sctp, srv.wire, 0x90A0B0C0u, 1100u,
+                                 now_ms, &srv_vtag, NULL, 1);
+        abort_chunk[1] = 0u;
+        size_t plen = build_raw_sctp_pkt(pkt, sizeof(pkt), srv_vtag,
+                                         abort_chunk, sizeof(abort_chunk));
+        CHECK(tailrtc_sctp_feed_packet(srv.sctp, pkt, plen, now_ms + 1u) == 0);
+        CHECK(tailrtc_sctp_is_established(srv.sctp) == 0);
+        sctp_ep_destroy(&srv);
     }
 }
 
@@ -719,6 +771,9 @@ static void test_peer_max_message_size_enforcement(void)
     CHECK(tailrtc_send_datachannel(rtc, buf, 1025u) == -1);
     /* Within peer's 1024 limit passes size check and returns -2 (not connected yet) */
     CHECK(tailrtc_send_datachannel(rtc, buf, 1024u) == -2);
+    /* Motion has a single-chunk bound and uses the same pre-connect error contract. */
+    CHECK(tailrtc_send_datachannel_motion_binary(rtc, (const uint8_t *)buf, 1025u) == -1);
+    CHECK(tailrtc_send_datachannel_motion_binary(rtc, (const uint8_t *)buf, 10u) == -2);
 
     tailrtc_destroy(rtc);
 }
@@ -823,6 +878,24 @@ static void test_pr_sctp_and_dual_channel(void)
     pkt_slot_t *out_pkt = &srv.wire->pkts[srv.wire->tail % WIRE_CAP];
     CHECK(out_pkt->data[12] == 0u); /* DATA */
     CHECK(get_be16(out_pkt->data + 12u + 8u) == 0u); /* stream_id == 0 ("input"), NOT 2! */
+
+    /* Latest-value-wins motion must not consume the reliable queue slot, and
+     * the reliable edge must be emitted before the unordered mouse packet. */
+    srv.wire->tail = srv.wire->head;
+    const uint8_t move_old[] = {1u, 0u, 1u};
+    const uint8_t move_new[] = {1u, 0u, 9u};
+    CHECK(tailrtc_sctp_enqueue_motion(srv.sctp, move_old, sizeof(move_old)) == 0);
+    CHECK(tailrtc_sctp_enqueue_motion(srv.sctp, move_new, sizeof(move_new)) == 0);
+    CHECK(tailrtc_sctp_enqueue_text(srv.sctp, "click", 5u) == 0);
+    tailrtc_sctp_tick(srv.sctp, now_ms);
+    CHECK(srv.wire->head - srv.wire->tail == 2u);
+    pkt_slot_t *edge_pkt = &srv.wire->pkts[srv.wire->tail % WIRE_CAP];
+    pkt_slot_t *motion_pkt = &srv.wire->pkts[(srv.wire->tail + 1u) % WIRE_CAP];
+    CHECK(get_be16(edge_pkt->data + 12u + 8u) == 0u);
+    CHECK(get_be16(motion_pkt->data + 12u + 8u) == 2u);
+    CHECK(motion_pkt->data[12u + 1u] == (SCTP_DATA_FLAG_U | SCTP_DATA_FLAG_B | SCTP_DATA_FLAG_E));
+    CHECK(get_be32(motion_pkt->data + 12u + 12u) == 53u);
+    CHECK(motion_pkt->data[12u + 16u] == 1u && motion_pkt->data[12u + 18u] == 9u);
 
     sctp_ep_destroy(&cli);
     sctp_ep_destroy(&srv);
@@ -1182,6 +1255,7 @@ int main(void)
     sctp_ep_destroy(&srv);
 
     test_cookie_echo_adversarial();
+    test_abort_verification_tag();
     test_fragment_mismatch_sack_hb_and_tsn_wrap();
     test_dtls_want_write_retry();
     test_withdrawn_sack_gap_ack();

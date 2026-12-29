@@ -78,7 +78,141 @@ func FetchPeersAt(corePath, rpc string) ([]PeerInfo, error) {
 			Version:     textField(item, "version"),
 		})
 	}
+	// easytier-cli peer 对中继节点没有直连连接，tunnel_proto 为空且
+	// loss_rate 回退成 0.0%；从 route 的下一跳补齐协议/丢包率与路径延迟。
+	if needsRelayRouteStats(peers) {
+		if routes, err := fetchRoutes(cli, rpc); err == nil {
+			fillRelayRouteStats(peers, routes)
+		}
+	}
 	return peers, nil
+}
+
+type cliRoute struct {
+	IPv4             string  `json:"ipv4"`
+	Hostname         string  `json:"hostname"`
+	NextHopIPv4      string  `json:"next_hop_ipv4"`
+	NextHopHostname  string  `json:"next_hop_hostname"`
+	PathLatency      float64 `json:"path_latency"`
+	PathLatencyFirst float64 `json:"path_latency_lat_first"`
+}
+
+func fetchRoutes(cli, rpc string) ([]cliRoute, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, cli, "-o", "json", "--rpc-portal", rpc, "route")
+	prepareCommand(cmd)
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, err
+	}
+	var routes []cliRoute
+	if err := json.Unmarshal(out, &routes); err != nil {
+		return nil, err
+	}
+	return routes, nil
+}
+
+func isRelayCost(cost string) bool {
+	c := strings.ToLower(strings.TrimSpace(cost))
+	return strings.Contains(c, "relay") && !strings.HasPrefix(c, "relay(0)")
+}
+
+func needsRelayRouteStats(peers []PeerInfo) bool {
+	for _, p := range peers {
+		if isRelayCost(p.Cost) && (p.TunnelProto == "" || p.TunnelProto == "-") {
+			return true
+		}
+	}
+	return false
+}
+
+func bareIPv4(addr string) string {
+	addr = strings.TrimSpace(addr)
+	if i := strings.IndexByte(addr, '/'); i >= 0 {
+		addr = addr[:i]
+	}
+	return addr
+}
+
+func routeLatency(r cliRoute) float64 {
+	if r.PathLatency > 0 {
+		return r.PathLatency
+	}
+	if r.PathLatencyFirst > 0 {
+		return r.PathLatencyFirst
+	}
+	return 0
+}
+
+func fillRelayRouteStats(peers []PeerInfo, routes []cliRoute) {
+	byIP := make(map[string]int, len(peers))
+	byHost := make(map[string]int, len(peers))
+	for i := range peers {
+		if ip := bareIPv4(peers[i].IPv4); ip != "" {
+			byIP[ip] = i
+		}
+		if ip := bareIPv4(peers[i].CIDR); ip != "" {
+			if _, ok := byIP[ip]; !ok {
+				byIP[ip] = i
+			}
+		}
+		if h := strings.TrimSpace(peers[i].Hostname); h != "" {
+			byHost[h] = i
+		}
+	}
+	for i := range peers {
+		p := &peers[i]
+		if !isRelayCost(p.Cost) {
+			continue
+		}
+		needConnStats := p.TunnelProto == "" || p.TunnelProto == "-"
+		needLatency := p.LatMs == "" || p.LatMs == "-" || p.LatMs == "0.00" || p.LatMs == "0"
+		if !needConnStats && !needLatency {
+			continue
+		}
+		var route cliRoute
+		found := false
+		for _, r := range routes {
+			if ip := bareIPv4(p.IPv4); ip != "" && bareIPv4(r.IPv4) == ip {
+				route, found = r, true
+				break
+			}
+			if p.Hostname != "" && r.Hostname == p.Hostname {
+				route, found = r, true
+				break
+			}
+		}
+		if !found {
+			continue
+		}
+		if needLatency {
+			if ms := routeLatency(route); ms > 0 {
+				p.LatMs = fmt.Sprintf("%.2f", ms)
+			}
+		}
+		if !needConnStats {
+			continue
+		}
+		nhIP := bareIPv4(route.NextHopIPv4)
+		if nhIP == "" || strings.EqualFold(nhIP, "DIRECT") || nhIP == "-" {
+			continue
+		}
+		nhIdx, ok := byIP[nhIP]
+		if !ok && route.NextHopHostname != "" {
+			nhIdx, ok = byHost[route.NextHopHostname]
+		}
+		if !ok || nhIdx == i {
+			continue
+		}
+		nh := peers[nhIdx]
+		if nh.TunnelProto != "" && nh.TunnelProto != "-" {
+			p.TunnelProto = nh.TunnelProto
+		}
+		if nh.LossRate != "" && nh.LossRate != "-" {
+			p.LossRate = nh.LossRate
+		}
+	}
 }
 
 // textField 把 JSON 里的数字或字符串统一成字符串。

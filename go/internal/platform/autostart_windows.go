@@ -21,7 +21,7 @@ import (
 )
 
 const taskName = "hppet-autostart"
-const installKey = `Software\Microsoft\Windows\CurrentVersion\Uninstall\com.ylk.hppet`
+const installKey = `Software\Microsoft\Windows\CurrentVersion\Uninstall\com.hplusplus.hppdesk`
 
 type loginTask struct {
 	XMLName xml.Name `xml:"Task"`
@@ -278,7 +278,7 @@ func HandleAutoStartMaintenance(arg string) bool {
 		return true
 	}
 	if !IsElevated() {
-		err = relaunchAsAdmin(true)
+		err = relaunchAsAdmin(true, false)
 	} else if remove {
 		err = SetAutoStart(false)
 	} else {

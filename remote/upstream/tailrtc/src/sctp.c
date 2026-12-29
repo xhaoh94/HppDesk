@@ -196,6 +196,8 @@ tailrtc_sctp_t *tailrtc_sctp_create(const tailrtc_sctp_config_t *cfg)
     atomic_init(&sctp->established_atomic, 0);
     atomic_init(&sctp->dc_open_atomic, 0);
     atomic_init(&sctp->dc_stream_id_atomic, 0);
+    atomic_init(&sctp->dc_mouse_open_atomic, 0);
+    atomic_init(&sctp->dc_mouse_stream_id_atomic, 2u);
 
     if (sctp_random_bytes((uint8_t *)&sctp->local_vtag, sizeof(sctp->local_vtag)) != 0 ||
         sctp_random_bytes((uint8_t *)&sctp->local_init_tsn, sizeof(sctp->local_init_tsn)) != 0 ||
@@ -396,21 +398,45 @@ int tailrtc_sctp_feed_packet(tailrtc_sctp_t *sctp, const uint8_t *pkt, size_t le
                 uint8_t ack[4] = {SCTP_CHUNK_SHUTDOWN_ACK, 0u, 0u, 4u};
                 (void)sctp_send_raw_packet(sctp, sctp->peer_vtag, ack, sizeof(ack));
                 sctp->state = SCTP_STATE_CLOSED;
+                sctp->t1_active = 0;
+                sctp->t3_active = 0;
+                sctp->flight_bytes = 0u;
                 atomic_store_explicit(&sctp->established_atomic, 0, memory_order_release);
                 atomic_store_explicit(&sctp->dc_open_atomic, 0, memory_order_release);
+                atomic_store_explicit(&sctp->dc_mouse_open_atomic, 0, memory_order_release);
             }
         } else if (ctype == SCTP_CHUNK_SHUTDOWN_ACK) {
             if (rx_vtag == sctp->local_vtag) {
                 uint8_t comp[4] = {SCTP_CHUNK_SHUTDOWN_COMPLETE, 0u, 0u, 4u};
                 (void)sctp_send_raw_packet(sctp, sctp->peer_vtag, comp, sizeof(comp));
                 sctp->state = SCTP_STATE_CLOSED;
+                sctp->t1_active = 0;
+                sctp->t3_active = 0;
+                sctp->flight_bytes = 0u;
                 atomic_store_explicit(&sctp->established_atomic, 0, memory_order_release);
                 atomic_store_explicit(&sctp->dc_open_atomic, 0, memory_order_release);
+                atomic_store_explicit(&sctp->dc_mouse_open_atomic, 0, memory_order_release);
             }
         } else if (ctype == SCTP_CHUNK_ABORT) {
+            /* RFC 4960 §8.5.1: an ABORT is accepted only with our current
+             * verification tag. The T-bit form is the exception for an
+             * association that has no usable tag and must carry tag zero. */
+            if (rx_vtag != sctp->local_vtag &&
+                !((cflags & 0x01u) != 0u && rx_vtag == 0u)) {
+                size_t padded_abort = ((size_t)clen + 3u) & ~3u;
+                if (padded_abort > len - off) {
+                    break;
+                }
+                off += padded_abort;
+                continue;
+            }
             sctp->state = SCTP_STATE_CLOSED;
+            sctp->t1_active = 0;
+            sctp->t3_active = 0;
+            sctp->flight_bytes = 0u;
             atomic_store_explicit(&sctp->established_atomic, 0, memory_order_release);
             atomic_store_explicit(&sctp->dc_open_atomic, 0, memory_order_release);
+            atomic_store_explicit(&sctp->dc_mouse_open_atomic, 0, memory_order_release);
             return 0;
         }
 
@@ -535,6 +561,24 @@ int tailrtc_sctp_enqueue_text(tailrtc_sctp_t *sctp, const char *utf8, size_t len
 int tailrtc_sctp_enqueue_binary(tailrtc_sctp_t *sctp, const uint8_t *data, size_t len)
 {
     return sctp_enqueue_user(sctp, data, len, true);
+}
+
+int tailrtc_sctp_enqueue_motion(tailrtc_sctp_t *sctp, const uint8_t *data, size_t len)
+{
+    if (!sctp || !data || len == 0u || len > SCTP_MOTION_BUF_CAP) {
+        return -1;
+    }
+    if (!atomic_load_explicit(&sctp->dc_mouse_open_atomic, memory_order_acquire)) {
+        return -2;
+    }
+
+    tailrtc_mutex_lock(&sctp->tx_msg_lock);
+    memcpy(sctp->motion_buf, data, len);
+    sctp->motion_len = len;
+    sctp->motion_generation++;
+    sctp->motion_pending = 1;
+    tailrtc_mutex_unlock(&sctp->tx_msg_lock);
+    return 0;
 }
 
 int tailrtc_sctp_send_message(tailrtc_sctp_t *sctp,

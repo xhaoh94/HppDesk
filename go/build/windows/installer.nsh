@@ -3,7 +3,7 @@
 !include "TextFunc.nsh"
 !define HP_ROOT "Software\Microsoft\Windows\CurrentVersion\Uninstall"
 !define HP_LEGACY "${HP_ROOT}\hppet"
-!define HP_CURRENT "${HP_ROOT}\com.ylk.hppet"
+!define HP_CURRENT "${HP_ROOT}\com.hplusplus.hppdesk"
 !define HP_UNLOCK_CLSID "{6C7F2D9E-4A2B-4C91-8D66-1F33F1A7B5E0}"
 
 Var HpOld
@@ -30,8 +30,6 @@ Var HpBackupRemote
 Var HpNewRemote
 Var HpBackupMedia
 Var HpNewMedia
-Var HpBackupSource
-Var HpNewSource
 Var HpHasUnlock
 Var HpBackupUnlock
 Var HpNewUnlock
@@ -182,8 +180,6 @@ FunctionEnd
   Call ${Prefix}HpWaitFile
   Push "${Dir}\hppet-media.dll"
   Call ${Prefix}HpWaitFile
-  Push "${Dir}\hppet-remote-source.zip"
-  Call ${Prefix}HpWaitFile
 !macroend
 
 !macro HpDeleteRemote Dir
@@ -246,7 +242,6 @@ Section "-HppetPrepare"
   ${OrIf} $HpCurrent != $HpTarget
     ${If} ${FileExists} "$HpTarget\hppet-remote.exe"
     ${OrIf} ${FileExists} "$HpTarget\hppet-media.dll"
-    ${OrIf} ${FileExists} "$HpTarget\hppet-remote-source.zip"
       !insertmacro HpStop 2 "安装目录中存在同名远程文件，请先移走原文件再安装。"
     ${EndIf}
   ${EndIf}
@@ -379,7 +374,7 @@ Function HpCommit
   SetOutPath "$HpTarget"
   IfFileExists "$HpStage\hppdesk.exe" 0 hp_failed
   IfFileExists "$HpStage\Uninstall.exe" 0 hp_failed
-  ; 远程进程、媒体库及对应源代码必须成套替换。
+  ; 远程进程与媒体库必须成套替换。
   StrCpy $HpHasRemote 0
   StrCpy $HpHasUnlock 0
   ${If} ${FileExists} "$HpStage\hppet-unlock.dll"
@@ -387,10 +382,8 @@ Function HpCommit
   ${EndIf}
   ${If} ${FileExists} "$HpStage\hppet-remote.exe"
   ${OrIf} ${FileExists} "$HpStage\hppet-media.dll"
-  ${OrIf} ${FileExists} "$HpStage\hppet-remote-source.zip"
     IfFileExists "$HpStage\hppet-remote.exe" 0 hp_failed
     IfFileExists "$HpStage\hppet-media.dll" 0 hp_failed
-    IfFileExists "$HpStage\hppet-remote-source.zip" 0 hp_failed
     StrCpy $HpHasRemote 1
   ${EndIf}
   !insertmacro HpBackup "$HpTarget" "hppdesk.exe" $HpBackupExe
@@ -410,7 +403,6 @@ Function HpCommit
   ${AndIf} $HpCurrent != ""
     !insertmacro HpBackup "$HpCurrent" "hppet-remote.exe" $HpBackupRemote
     !insertmacro HpBackup "$HpCurrent" "hppet-media.dll" $HpBackupMedia
-    !insertmacro HpBackup "$HpCurrent" "hppet-remote-source.zip" $HpBackupSource
   ${EndIf}
   ClearErrors
   Rename "$HpStage\hppdesk.exe" "$HpTarget\hppdesk.exe"
@@ -431,10 +423,9 @@ Function HpCommit
     Rename "$HpStage\hppet-media.dll" "$HpTarget\hppet-media.dll"
     IfErrors hp_failed
     StrCpy $HpNewMedia 1
-    Rename "$HpStage\hppet-remote-source.zip" "$HpTarget\hppet-remote-source.zip"
-    IfErrors hp_failed
-    StrCpy $HpNewSource 1
   ${EndIf}
+  ; 清理旧版本留下的远程组件源码压缩包。
+  Delete "$HpTarget\hppet-remote-source.zip"
   WriteRegDWORD HKCU "${HP_CURRENT}" "RemoteFiles" $HpHasRemote
   IfErrors hp_failed
   !insertmacro HpPointTo "$HpTarget"
@@ -458,7 +449,6 @@ Function HpCommit
   Call HpCleanStage
   !insertmacro HpDiscard $HpBackupRemote
   !insertmacro HpDiscard $HpBackupMedia
-  !insertmacro HpDiscard $HpBackupSource
   !insertmacro HpDiscard $HpBackupExe
   !insertmacro HpDiscard $HpBackupOldExe
   !insertmacro HpDiscard $HpBackupLegacy
@@ -470,6 +460,7 @@ Function HpCommit
   ${If} $HpCurrent != ""
   ${AndIf} $HpCurrent != $HpTarget
     !insertmacro HpCleanInstalledResources "$HpCurrent"
+    Delete "$HpCurrent\hppet-remote-source.zip"
     RMDir "$HpCurrent"
   ${EndIf}
   StrCpy $INSTDIR "$HpTarget"
@@ -484,10 +475,6 @@ Function HpCommit
       Delete "$HpTarget\hppet-media.dll"
     ${EndIf}
     !insertmacro HpRestore "$HpCurrent" "hppet-media.dll" $HpBackupMedia
-    ${If} $HpNewSource == 1
-      Delete "$HpTarget\hppet-remote-source.zip"
-    ${EndIf}
-    !insertmacro HpRestore "$HpCurrent" "hppet-remote-source.zip" $HpBackupSource
     ${If} $HpNewExe == 1
       Delete "$HpTarget\hppdesk.exe"
     ${EndIf}
@@ -620,6 +607,7 @@ SectionEnd
   ${If} $HpHadRemote == 1
     !insertmacro HpDeleteRemote "$INSTDIR"
   ${EndIf}
+  Delete "$INSTDIR\hppet-remote-source.zip"
   Delete "$INSTDIR\hppdesk.exe"
   Delete "$INSTDIR\hppet.exe"
   Delete "$INSTDIR\hppet-desktop.exe"

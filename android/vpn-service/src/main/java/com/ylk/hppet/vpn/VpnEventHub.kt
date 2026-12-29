@@ -1,4 +1,4 @@
-package com.ylk.hppet.vpn
+package com.hplusplus.hppdesk.vpn
 
 import android.content.Context
 import android.content.Intent
@@ -7,7 +7,7 @@ import android.util.Log
 /**
  * 服务包 → 主包的事件出口（广播）。
  *
- * 主包订阅 com.ylk.hppet.vpn.action.EVENT 后，内核实例事件与状态变化都从
+ * 主包订阅 com.hplusplus.hppdesk.vpn.action.EVENT 后，内核实例事件与状态变化都从
  * 这里以单条 JSON 推给主包，替代主包的定时轮询：
  * {"type":"peer_added","running":true,"ipv4":"...","instanceName":"...","error":""}
  *
@@ -23,11 +23,10 @@ import android.util.Log
  */
 object VpnEventHub {
     private const val TAG = "hppet-vpn"
-    const val ACTION_EVENT = "com.ylk.hppet.vpn.action.EVENT"
+    const val ACTION_EVENT = "com.hplusplus.hppdesk.vpn.action.EVENT"
     const val EXTRA_JSON = "json"
 
-    private const val MAIN_APP_PACKAGE = "com.ylk.hppet"
-    private const val SEND_PERMISSION = "com.ylk.hppet.permission.CONNECT_VPN"
+    private const val SEND_PERMISSION = MainAppIdentity.CONNECT_PERMISSION
 
     @Volatile
     private var appContext: Context? = null
@@ -48,10 +47,11 @@ object VpnEventHub {
 
     fun send(json: String) {
         val context = appContext ?: return
+        val target = MainAppIdentity.installed(context) ?: return
         runCatching {
             context.sendBroadcast(
                 Intent(ACTION_EVENT)
-                    .setPackage(MAIN_APP_PACKAGE)
+                    .setPackage(target)
                     .putExtra(EXTRA_JSON, json),
                 SEND_PERMISSION,
             )

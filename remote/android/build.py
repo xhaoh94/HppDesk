@@ -5,7 +5,6 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / 'target/remote-android'
@@ -59,23 +58,6 @@ def build(arch, ndk):
     print(f'Receiver ready: {dest}')
 
 
-def archive():
-    # The worker only uses the Go standard library, local packet framing and C.
-    archive = MAIN / 'assets/hppet-remote-android-source.zip'
-    archive.parent.mkdir(exist_ok=True, parents=True)
-    files = [SOURCE, ROOT / 'LICENSE', ROOT / 'THIRD_PARTY_NOTICES.md', ROOT / 'go/go.mod',
-             ROOT / 'go/go.sum', ROOT / 'remote/upstream/LICENSE',
-             ROOT / 'remote/upstream/THIRD_PARTY_LICENSES.md']
-    for folder in [RTC, ROOT / 'remote/android', ROOT / 'go/cmd/hppet-receiver',
-                   ROOT / 'go/internal/remote/pipe']:
-        files.extend(f for f in folder.rglob('*') if f.is_file() and f.suffix in
-                     ('.c', '.h', '.txt', '.md', '.py', '.go', '.sh', '.ps1'))
-    with zipfile.ZipFile(archive, 'w', compression=zipfile.ZIP_DEFLATED) as z:
-        for f in sorted(files):
-            z.write(f, f.relative_to(ROOT))
-    print(f'Corresponding source: {archive}')
-
-
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--arch', choices=ABIS, action='append')
@@ -85,4 +67,3 @@ if __name__ == '__main__':
     sources()
     for arch in args.arch or ABIS:
         build(arch, ndk)
-    archive()

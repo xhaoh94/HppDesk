@@ -1,4 +1,4 @@
-package com.ylk.hppet.vpn
+package com.hplusplus.hppdesk.vpn
 
 import android.app.Notification
 import android.app.NotificationManager
@@ -27,7 +27,7 @@ object UninstallNotifications {
             )
             val notification = Notification.Builder(context, EasyTierVpnService.CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_vpn)
-                .setContentTitle("hppet 已卸载")
+                .setContentTitle("HppDesk 已卸载")
                 .setContentText("点此卸载 VPN 服务组件")
                 .setContentIntent(pending)
                 .setOnlyAlertOnce(true)
@@ -35,6 +35,6 @@ object UninstallNotifications {
                 .build()
             context.getSystemService(NotificationManager::class.java)
                 .notify(NOTIFICATION_ID, notification)
-        }.onFailure { Log.w("hppet-vpn", "无法发送服务组件卸载提示", it) }
+        }.onFailure { Log.w("HppDesk-vpn", "无法发送服务组件卸载提示", it) }
     }
 }

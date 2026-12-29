@@ -1,4 +1,4 @@
-package com.ylk.hppet.vpn
+package com.hplusplus.hppdesk.vpn
 
 import android.app.Activity
 import android.app.Application
@@ -6,7 +6,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.PackageManager
 import android.os.Bundle
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -16,15 +15,14 @@ class VpnComponentApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         ContextCompat.registerReceiver(
-            this, reconnect, IntentFilter("com.ylk.hppet.vpn.action.REATTACH"),
-            "com.ylk.hppet.permission.CONNECT_VPN", null, ContextCompat.RECEIVER_EXPORTED,
+            this, reconnect, IntentFilter("com.hplusplus.hppdesk.vpn.action.REATTACH"),
+            MainAppIdentity.CONNECT_PERMISSION, null, ContextCompat.RECEIVER_EXPORTED,
         )
     }
 
     private val reconnect = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (!isOrderedBroadcast || packageManager.checkSignatures(
-                    packageName, "com.ylk.hppet") != PackageManager.SIGNATURE_MATCH) return
+            if (!isOrderedBroadcast || MainAppIdentity.installed(this@VpnComponentApplication) == null) return
             // 不带主进程令牌的是切换内核前的唤醒请求，仅确认进程已解冻。
             resultCode = Activity.RESULT_OK
             val client = intent.extras?.getBinder("client") ?: return

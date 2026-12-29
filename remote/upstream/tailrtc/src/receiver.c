@@ -23,7 +23,7 @@ struct tr_receiver {
     part slots[WINDOW];
     uint32_t next, highest, ssrc, ts, last_sr;
     uint64_t last_rr, sr_time, gap, nack, pli, last_lost, last_count;
-    int opened, fragment, idr, wait_idr, bad;
+    int opened, mouse_opened, fragment, idr, wait_idr, bad;
     uint8_t au[MAX_AU];
     size_t used, obu_offset;
     tailrtc_video_codec_t codec;
@@ -341,9 +341,20 @@ void tr_rx_packet(tailrtc_t *s,uint8_t *b,size_t size)
 void tr_rx_tick(tailrtc_t *s,uint64_t now)
 {
     struct tr_receiver *r=s->rx;
-    if (!r->opened && s->sctp && tailrtc_sctp_is_established(s->sctp)) {
-        static const uint8_t open[]={3,0,0,0,0,0,0,0,0,5,0,0,'i','n','p','u','t'};
-        if (tailrtc_sctp_send_message(s->sctp,0,50,open,sizeof(open),now)>=0) r->opened=1;
+    if (s->sctp && tailrtc_sctp_is_established(s->sctp)) {
+        static const uint8_t open_input[]={3,0,0,0,0,0,0,0,0,5,0,0,'i','n','p','u','t'};
+        static const uint8_t open_mouse[]={3,0x80,0,0,0,0,0,0,0,5,0,0,'m','o','u','s','e'};
+        if (!r->opened && tailrtc_sctp_send_message(s->sctp, 0u, 50u,
+                                                     open_input, sizeof(open_input), now) >= 0) {
+            r->opened = 1;
+        }
+        /* Stream 2 is reserved for reliable-unordered pointer motion. Open it
+         * after input so the reliable edge channel remains the first channel. */
+        if (r->opened && !r->mouse_opened &&
+            tailrtc_sctp_send_message(s->sctp, 2u, 50u,
+                                      open_mouse, sizeof(open_mouse), now) >= 0) {
+            r->mouse_opened = 1;
+        }
     }
     if (!r->ssrc) return;
     if (now-r->last_twcc>=50) report_twcc(s,now);

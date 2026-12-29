@@ -295,109 +295,339 @@ func profileAffectsNetworking(prev, next core.Profile) bool {
 
 // ---------------- 配置页 ----------------
 
+var (
+	profileCardStyle = s.Of(
+		s.Width(s.Fill), s.Padding(16), s.Gap(13), s.Radius(16),
+		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(remoteLine),
+		s.Shadow(s.BoxShadow{Y: 2, Blur: 10, Color: remoteShadow}),
+	)
+	profileToolBtn = s.Of(btnBaseStyle, s.Height(34), s.Radius(10), s.Padding(0, 12), s.Gap(6), s.FontSize(13),
+		s.Background(s.Palette.Surface), s.TextColor(remoteInk), s.BorderWidth(1), s.BorderColor(remoteLine),
+		s.Shadow(s.BoxShadow{Y: 1, Blur: 4, Color: remoteShadow}), s.Hover(s.Background(remoteField)))
+	profileToolPrimary = s.Of(btnBaseStyle, s.Height(34), s.Radius(10), s.Padding(0, 12), s.Gap(6), s.FontSize(13), s.FontWeight(s.Semibold),
+		s.Background(remoteBlue), s.TextColor(s.Hex("#ffffff")), s.Hover(s.Background(remoteBlueHover)))
+	profileToolCompact        = s.Of(profileToolBtn, s.Height(32), s.Radius(9), s.Padding(0, 9), s.Gap(5), s.FontSize(12))
+	profileToolCompactPrimary = s.Of(profileToolPrimary, s.Height(32), s.Radius(9), s.Padding(0, 10), s.Gap(5), s.FontSize(12))
+	profileActionEdit         = s.Of(btnBaseStyle, s.Height(36), s.Width(92), s.Radius(10), s.Padding(0), s.Gap(6), s.FontSize(13),
+		s.Background(s.Palette.Surface), s.TextColor(remoteInk), s.BorderWidth(1), s.BorderColor(remoteLine),
+		s.Hover(s.Background(remoteField)), s.NoShrink(true))
+	profileActionScript = s.Of(btnBaseStyle, s.Height(36), s.Radius(10), s.Padding(0, 12), s.Gap(6), s.FontSize(13),
+		s.Background(s.Palette.Surface), s.TextColor(remoteInk), s.BorderWidth(1), s.BorderColor(remoteLine),
+		s.Hover(s.Background(remoteField)), s.NoShrink(true))
+	profileActionCompact = s.Of(btnBaseStyle, s.Height(36), s.Radius(10), s.Padding(0, 10), s.Gap(5), s.FontSize(12.5),
+		s.Background(s.Palette.Surface), s.TextColor(remoteInk), s.BorderWidth(1), s.BorderColor(remoteLine),
+		s.Hover(s.Background(remoteField)), s.NoShrink(true))
+	profileActionApply = s.Of(btnBaseStyle, s.Height(36), s.Radius(10), s.Padding(0, 12), s.Gap(6), s.Grow(1), s.FontSize(13), s.FontWeight(s.Semibold),
+		s.Background(remoteBlue), s.TextColor(s.Hex("#ffffff")), s.Hover(s.Background(remoteBlueHover)),
+		s.Disabled(s.Background(remoteBlue.Alpha(.42))))
+	profileActionApplyCompact = s.Of(btnBaseStyle, s.Height(36), s.Radius(10), s.Padding(0, 8), s.Gap(5), s.Grow(1), s.FontSize(12.5), s.FontWeight(s.Semibold),
+		s.Background(remoteBlue), s.TextColor(s.Hex("#ffffff")), s.Hover(s.Background(remoteBlueHover)),
+		s.Disabled(s.Background(remoteBlue.Alpha(.42))))
+	profileActionRunning = s.Of(btnBaseStyle, s.Height(36), s.Radius(10), s.Padding(0, 12), s.Gap(6), s.Grow(1), s.FontSize(13), s.FontWeight(s.Semibold),
+		s.Background(remoteGreenBg), s.TextColor(remoteGreenFg))
+	profileActionRunningCompact = s.Of(btnBaseStyle, s.Height(36), s.Radius(10), s.Padding(0, 8), s.Gap(5), s.Grow(1), s.FontSize(12.5), s.FontWeight(s.Semibold),
+		s.Background(remoteGreenBg), s.TextColor(remoteGreenFg))
+)
+
 func (a *App) profilesPage() {
-	compact := ui.Current().Size().Get().Width < 480
-	padding := 24
-	if compact {
-		padding = 14
+	size := ui.Current().Size().Get()
+	winW := size.Width
+	// 只有手机（底部页签）分支没有顶栏；桌面窗口再窄也保留左侧导航栏。
+	mobile := a.isAndroid() && winW < Breakpoint
+	avail := winW
+	if !mobile {
+		avail -= 196
 	}
-	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(padding), s.Gap(14)).Children(func() {
-		// 页头
-		ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Wrap(true)).Children(func() {
-			ui.Text("配置").Style(s.FontSize(20), s.FontWeight(s.Semibold))
-			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
-				btn("节点", iconGlobe, s.Of(btnOutlineStyle, s.Height(32))).OnClick(a.openNodes)
-				fileButton := func(label string, ic *ui.SVG, fn func()) ui.Element {
-					if compact {
-						return iconBtn(ic, label, s.Of(btnOutlineStyle, s.Width(32), s.Padding(0)), fn)
-					}
-					return btn(label, ic, btnOutlineStyle).OnClick(fn)
+	padding := float32(24)
+	if mobile {
+		padding = 16
+	}
+	inner := max(avail-padding*2, 0)
+	compact := mobile || inner < 520
+
+	ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(remoteCanvas)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(20, padding, 28, padding), s.Gap(14)).Children(func() {
+			a.profilesHeader(mobile, compact, inner)
+			ui.Dynamic(func() {
+				profiles := a.Profiles.Get()
+				if len(profiles) == 0 {
+					a.profilesEmpty()
+					return
 				}
-				fileButton("导出", iconDownload, a.exportProfiles).Disabled(func() bool { return len(a.Profiles.Get()) == 0 })
-				fileButton("导入", iconUpload, a.importProfiles)
-				btn("新建配置", iconPlus, btnPrimaryStyle).OnClick(a.newProfile)
+				a.profilesListHead(profiles, mobile)
+				cols := gridCols(float64(inner), 340, 16)
+				gap := float32(16)
+				if compact {
+					cols, gap = 1, 12
+				}
+				ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(cols, s.Fr(1))), s.Gap(gap)).Children(func() {
+					for i := range profiles {
+						a.profileCard(profiles[i], compact)
+					}
+				})
 			})
 		})
+	})
+}
 
+// profilesHeader 渲染配置页标题、副标题和工具栏：宽桌面标题左、按钮右同一行；
+// 窄窗口与手机端上下排列。手机没有顶栏，标题旁补「● 已连接」胶囊。
+func (a *App) profilesHeader(mobile, compact bool, inner float32) {
+	titleSize := float32(22)
+	if compact {
+		titleSize = 21
+	}
+	title := func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+			ui.Text("配置").Style(s.FontSize(titleSize), s.FontWeight(s.Bold), s.TextColor(remoteInk))
+			if mobile {
+				a.connectionPill()
+			}
+		})
+		ui.Text("保存多套组网方案，一键切换网络、节点与地址分配").Style(s.FontSize(12.5), s.TextColor(remoteMuted), s.MaxLines(1))
+	}
+	if !mobile && inner >= 560 {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12), s.Justify(s.SpaceBetween)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(title)
+			a.profilesToolbar(false, compact, false)
+		})
+		return
+	}
+	ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(title)
+		a.profilesToolbar(mobile, compact, true)
+	})
+}
+
+// profilesToolbar 是节点/导出/导入/新建配置按钮行。
+func (a *App) profilesToolbar(mobile, compact, fullRow bool) {
+	outline, primary := profileToolBtn, profileToolPrimary
+	if compact || mobile {
+		outline, primary = profileToolCompact, profileToolCompactPrimary
+	}
+	style := s.Of(s.Gap(8), s.Align(s.Center), s.Wrap(true), s.Justify(s.End))
+	if fullRow {
+		style = s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Wrap(true), s.Justify(s.Start))
+	}
+	ui.Row().Style(style).Children(func() {
+		btn("节点", iconGlobe, outline).OnClick(a.openNodes)
+		btn("导出", iconDownload, outline).OnClick(a.exportProfiles).Disabled(func() bool { return len(a.Profiles.Get()) == 0 })
+		btn("导入", iconUpload, outline).OnClick(a.importProfiles)
+		btn("新建配置", iconPlus, primary).OnClick(a.newProfile)
+	})
+}
+
+func (a *App) profilesListHead(profiles []core.Profile, mobile bool) {
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+		ui.Text("配置列表").Style(s.FontSize(13.5), s.FontWeight(s.Semibold), s.TextColor(remoteInk))
+		ui.Box().Style(s.Padding(1, 7), s.Radius(999), s.Background(remoteTint)).Children(func() {
+			ui.Text(fmt.Sprintf("%d", len(profiles))).Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(remoteBlue))
+		})
+		ui.Spacer()
+		if mobile {
+			ui.Text(fmt.Sprintf("共 %d 个配置", len(profiles))).Style(s.FontSize(11.5), s.TextColor(remoteMuted))
+			return
+		}
 		ui.Dynamic(func() {
-			profiles := a.Profiles.Get()
-			if len(profiles) == 0 {
-				a.profileRowEls = map[string]ui.Element{}
-				ui.Column().Style(
-					styleCard, s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(8),
-					s.BorderStyle(s.Dashed),
-				).Children(func() {
-					ui.Icon(iconLayers).Style(s.Of(s.FontSize(24), s.TextColor(s.Palette.TextMuted)))
-					ui.Text("还没有配置").Style(s.Of(s.FontSize(15), s.FontWeight(s.Semibold)))
-					ui.Text("新建一套配置，填写网络名称和密钥后即可连接。").Style(s.Of(s.FontSize(12.5), s.TextColor(s.Palette.TextMuted)))
-				})
+			running := a.runningProfile()
+			if running == nil {
 				return
 			}
-			a.profileRowEls = make(map[string]ui.Element, len(profiles))
-			ui.Column().Style(stylePlainCard, s.Grow(1), s.Padding(8), s.Gap(4)).Children(func() {
-				ui.Row().Style(s.Width(s.Fill), s.Padding(6, 16), s.Gap(4), s.Align(s.Center)).Children(func() {
-					ui.Text("配置列表").Style(s.Of(s.FontSize(13.5), s.FontWeight(s.Semibold)))
-					ui.Text(fmt.Sprintf("（%d）", len(profiles))).Style(s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted)))
-				})
-				ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1)).Children(func() {
-					ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
-						for i := range profiles {
-							p := profiles[i]
-							a.profileRow(p, i)
+			ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+				ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(remoteGreen))
+				ui.Text("当前运行: ").Style(s.FontSize(12), s.TextColor(remoteMuted))
+				ui.Text(displayName(*running)+" · "+profileIPText(*running)).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(remoteBody))
+			})
+		})
+	})
+}
+
+// runningProfile 返回正在运行的配置；未运行时返回 nil。
+func (a *App) runningProfile() *core.Profile {
+	if !a.Running.Peek() {
+		return nil
+	}
+	id := a.runningProfileID()
+	if id == "" {
+		return nil
+	}
+	return a.Store.FindProfile(id)
+}
+
+func (a *App) profileCard(p core.Profile, compact bool) {
+	running := func() bool {
+		return a.Running.Get() && a.runningProfileID() == p.ID
+	}
+	selected := func() bool { return a.Selected.Get() == p.ID }
+	card := ui.Column().Style(profileCardStyle, s.Dynamic(func() s.Attr {
+		if running() {
+			return s.Of(s.BorderColor(remoteLine), s.Background(s.Palette.Surface))
+		}
+		if selected() {
+			return s.Of(s.BorderColor(remoteBlue.Alpha(.55)), s.Background(s.Palette.Surface))
+		}
+		return s.Of(s.BorderColor(remoteLine), s.Background(s.Palette.Surface))
+	})).OnClick(func() { a.Selected.Set(p.ID) })
+	card.Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(11)).Children(func() {
+			profileIconTile(running())
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(7)).Children(func() {
+					ui.Text(displayName(p)).Style(s.FontSize(16), s.FontWeight(s.Bold), s.TextColor(remoteInk), s.MaxLines(1), s.Shrink(1)).Tooltip(displayName(p))
+					ui.Dynamic(func() {
+						if running() {
+							profileRunningBadge()
 						}
 					})
 				})
+				ui.Text(profileSubtitle(p, running())).Style(s.FontSize(12), s.TextColor(remoteMuted), s.MaxLines(1))
+			})
+			a.profileDeleteButton(p)
+		})
+
+		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(6), s.Align(s.Center)).Children(func() {
+			network := strings.TrimSpace(p.NetworkName)
+			if network == "" {
+				network = "未命名网络"
+			}
+			hostname := strings.TrimSpace(p.Hostname)
+			if hostname == "" {
+				hostname = "自动"
+			}
+			profileTag(iconGlobe, "网络", network)
+			profileTag(iconServer, "节点", hostname)
+			profileTag(iconCode, "IP", profileIPText(p))
+		})
+
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+			var editBtn, scriptBtn ui.Element
+			if compact {
+				editBtn = btn("编辑", iconEdit, profileActionCompact).Label("编辑配置 " + displayName(p)).Tooltip("编辑配置")
+				scriptBtn = btn("外部脚本", iconExternal, profileActionCompact).Label("导出外部脚本 " + displayName(p)).Tooltip("导出外部脚本")
+			} else {
+				editBtn = btn("编辑", iconEdit, profileActionEdit).Label("编辑配置 " + displayName(p)).Tooltip("编辑配置")
+				scriptBtn = btn("外部脚本", iconExternal, profileActionScript).Label("导出外部脚本 " + displayName(p)).Tooltip("导出外部脚本")
+			}
+			editBtn.OnClick(func() { a.openEditor(p) })
+			scriptBtn.OnClick(func() { a.openProxyExport(p) })
+			applyStyle, runningStyle := profileActionApply, profileActionRunning
+			if compact {
+				applyStyle, runningStyle = profileActionApplyCompact, profileActionRunningCompact
+			}
+			ui.Dynamic(func() {
+				if running() {
+					el := ui.ButtonBase().Label("配置运行中 " + displayName(p)).Style(runningStyle).Disabled(true)
+					el.Children(func() {
+						ui.Icon(iconCheck).Style(s.FontSize(14), s.NoShrink(true))
+						ui.Text("运行中").Style(s.NoShrink(true))
+					})
+					return
+				}
+				el := ui.ButtonBase().Label("应用配置 " + displayName(p)).Style(applyStyle).
+					Disabled(func() bool { return a.Busy.Get() }).OnClick(func() { a.applyProfile(p) })
+				el.Children(func() {
+					ui.Icon(iconCheck).Style(s.FontSize(14), s.NoShrink(true))
+					ui.Text("应用配置").Style(s.NoShrink(true))
+				})
 			})
 		})
 	})
 }
 
-func (a *App) profileRow(p core.Profile, index int) {
-	var row ui.Element
-	row = ui.Row().Style(s.Of(
-		s.Width(s.Fill), s.Height(56), s.Padding(10, 16), s.Radius(8), s.Gap(12),
-		s.Align(s.Center), s.Cursor(s.CursorPointer), s.BorderWidth(1),
-		s.Dynamic(func() s.Attr {
-			selected := a.Selected.Get() == p.ID
-			drag := a.ProfileDrag.Get()
-			order := previewProfilePos(index, p.ID, drag, a.Profiles.Peek())
-			opacity := float32(1)
-			if drag.Active && drag.ID == p.ID {
-				opacity = 0
-			}
-			if selected {
-				return s.Of(
-					s.Background(s.Palette.Accent.Alpha(0.08)),
-					s.BorderColor(s.Palette.Accent.Alpha(0.35)),
-					s.Order(order), s.Opacity(opacity),
-				)
-			}
-			return s.Of(
-				s.Background(s.Palette.Surface),
-				s.BorderColor(s.Transparent),
-				s.Hover(s.Background(cHoverBg)),
-				s.Order(order), s.Opacity(opacity),
-			)
-		}),
-	))
-	a.profileRowEls[p.ID] = row
-	row.OnClick(func() {
-		if a.ProfileDrag.Peek().Active {
+func (a *App) applyProfile(p core.Profile) {
+	if a.Running.Peek() {
+		if a.runningProfileID() == p.ID {
 			return
 		}
-		a.Selected.Set(p.ID)
-	})
-	row.Children(func() {
-		handle := ui.Box().Style(s.Of(s.Width(14), s.Height(20), s.Align(s.Center), s.Justify(s.Center))).Children(func() {
-			ui.Icon(iconDrag).Style(s.Of(s.FontSize(14), s.TextColor(s.Palette.TextMuted.Alpha(0.45))))
-		})
-		handle.OnPointer(func(ev ui.PointerEvent) { a.profilePointer(p, row, ev) })
-		a.profileRowBody(p)
-		a.profileRowActions(p)
+		a.switchPending = &switchConfirm{id: p.ID, name: displayName(p)}
+		a.SwitchConfirmOpen.Set(true)
+		return
+	}
+	a.Selected.Set(p.ID)
+	a.connectFromOverviewID(p.ID)
+}
+
+func profileIconTile(running bool) {
+	style := s.Of(s.Width(42), s.Height(42), s.Radius(12), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true))
+	el := ui.Box()
+	if running {
+		el.Style(style, s.Shadow(s.BoxShadow{Y: 4, Blur: 10, Color: remoteBlue.Alpha(.30)}),
+			ui.GradientFill(ui.LinearGradient{From: s.Hex("#3b82f6"), To: s.Hex("#2563eb"), Angle: 148}))
+	} else {
+		el.Style(style, s.Background(s.LightDark(s.Hex("#eef2f7"), s.Hex("#1c2430"))))
+	}
+	el.Children(func() {
+		color := remoteMuted
+		if running {
+			color = s.Hex("#ffffff")
+		}
+		ui.Icon(iconLayers).Style(s.FontSize(20), s.TextColor(color))
 	})
 }
 
-// profileRowBody 是配置行的名称与摘要，列表行与拖拽浮层共用。
+func profileRunningBadge() {
+	ui.Row().Style(s.Padding(2, 8), s.Radius(999), s.Background(remoteGreenBg), s.Align(s.Center), s.Gap(4), s.NoShrink(true)).Children(func() {
+		ui.Box().Style(s.Width(5), s.Height(5), s.Radius(3), s.Background(remoteGreen))
+		ui.Text("运行中").Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(remoteGreenFg), s.NoShrink(true))
+	})
+}
+
+func profileSubtitle(p core.Profile, running bool) string {
+	if running {
+		return "当前生效的组网配置"
+	}
+	if p.UseDHCP {
+		return "自动分配地址的备用配置"
+	}
+	return "使用固定地址的备用配置"
+}
+
+func profileIPText(p core.Profile) string {
+	if p.UseDHCP {
+		return "DHCP"
+	}
+	if ip := strings.TrimSpace(p.IPv4); ip != "" {
+		return ip
+	}
+	return "未设置"
+}
+
+func profileTag(ic *ui.SVG, label, value string) {
+	ui.Row().Style(s.Padding(4, 9), s.Radius(8), s.Gap(5), s.Align(s.Center),
+		s.Background(s.LightDark(s.Hex("#f3f6fb"), s.Hex("#161f2e")))).Children(func() {
+		ui.Icon(ic).Style(s.FontSize(12), s.TextColor(remoteFaint), s.NoShrink(true))
+		ui.Text(label).Style(s.FontSize(11.5), s.TextColor(remoteMuted), s.NoShrink(true))
+		ui.Text(value).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(remoteBody), s.MaxLines(1))
+	})
+}
+
+func (a *App) profileDeleteButton(p core.Profile) {
+	el := ui.ButtonBase().Label("删除配置 " + displayName(p)).Tooltip("删除配置").Style(s.Of(
+		s.Width(30), s.Height(30), s.Padding(0), s.Radius(9), s.Align(s.Center), s.Justify(s.Center),
+		s.Background(s.Transparent), s.TextColor(remoteMuted), s.Cursor(s.CursorPointer), s.NoShrink(true),
+		s.Hover(s.Background(remoteRed.Alpha(.10)), s.TextColor(remoteRed)),
+	)).OnClick(func() {
+		a.deleteID = p.ID
+		a.deleteName = displayName(p)
+		a.DeleteProfileOpen.Set(true)
+	})
+	el.Children(func() {
+		ui.Icon(iconTrash).Style(s.FontSize(15), s.TextColor(remoteMuted))
+	})
+}
+
+func (a *App) profilesEmpty() {
+	ui.Column().Style(
+		styleCard, s.Align(s.Center), s.Justify(s.Center), s.Gap(8),
+		s.BorderStyle(s.Dashed),
+	).Children(func() {
+		ui.Icon(iconLayers).Style(s.Of(s.FontSize(24), s.TextColor(s.Palette.TextMuted)))
+		ui.Text("还没有配置").Style(s.Of(s.FontSize(15), s.FontWeight(s.Semibold)))
+		ui.Text("新建一套配置，填写网络名称和密钥后即可连接。").Style(s.Of(s.FontSize(12.5), s.TextColor(s.Palette.TextMuted)))
+	})
+}
+
+// profileRowBody 是旧列表行与拖拽浮层共用的名称与摘要（覆盖层仍在使用）。
 func (a *App) profileRowBody(p core.Profile) {
 	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
@@ -414,38 +644,16 @@ func (a *App) profileRowBody(p core.Profile) {
 		if network == "" {
 			network = "未命名网络"
 		}
-		if a.isAndroid() || ui.Current().Size().Get().Width < 540 {
-			// 窄屏第二行只留网络名，其余信息在详情页看。
-			ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
-				ui.Icon(iconGlobe).Style(s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted.Alpha(0.7))))
-				ui.Text("网络 " + network).Style(s.Of(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.MaxLines(1)))
-			})
-			return
-		}
-		hostname := strings.TrimSpace(p.Hostname)
-		if hostname == "" {
-			hostname = "自动"
-		}
-		ipText := "DHCP"
-		if !p.UseDHCP {
-			ipText = strings.TrimSpace(p.IPv4)
-			if ipText == "" {
-				ipText = "未设置"
-			}
-		}
-		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
 			ui.Icon(iconGlobe).Style(s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted.Alpha(0.7))))
 			ui.Text("网络 " + network).Style(s.Of(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.MaxLines(1)))
 			ui.Text("|").Style(s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted.Alpha(0.35))))
-			ui.Icon(iconServer).Style(s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted.Alpha(0.7))))
-			ui.Text(hostname).Style(s.Of(s.FontSize(11.5), s.TextColor(cDim), s.MaxLines(1)))
-			ui.Text("|").Style(s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted.Alpha(0.35))))
-			ui.Text(ipText).Style(s.Of(s.FontSize(11), s.TextColor(cDim), s.MaxLines(1)))
+			ui.Text(profileIPText(p)).Style(s.Of(s.FontSize(11), s.TextColor(cDim), s.MaxLines(1)))
 		})
 	})
 }
 
-// profileRowActions 是配置行的操作按钮，列表行与拖拽浮层共用。
+// profileRowActions 是拖拽浮层里的操作按钮。
 func (a *App) profileRowActions(p core.Profile) {
 	ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 		rowActionBtn(iconTrash, "删除配置", func() {
@@ -453,7 +661,6 @@ func (a *App) profileRowActions(p core.Profile) {
 			a.deleteName = displayName(p)
 			a.DeleteProfileOpen.Set(true)
 		})
-		rowActionBtn(iconExternal, "导出代理脚本", func() { a.openProxyExport(p) })
 		rowActionBtn(iconEdit, "编辑配置", func() { a.openEditor(p) })
 	})
 }
@@ -620,7 +827,8 @@ func (a *App) profileEditorDialog() {
 			size := c.Size().Get()
 			winW := float64(size.Width)
 			winH := float64(size.Height)
-			pw := clampF(winW-32, 320, 896)
+			// 宽高都按窗口比例缩放（各约 80%），留出边距；不再固定在 896。
+			pw := math.Max(320, math.Min(winW-32, winW*0.8))
 			ph := math.Max(math.Min(winH-48, winH*0.8), 200)
 			if a.isAndroid() {
 				pw = clampF(winW-48, 280, 640)
@@ -900,13 +1108,15 @@ func (a *App) profileEditorContent(d *profileDraft, pw float64) {
 		}
 	})
 
+	// 滚动条绘制在滚动区域右侧，预留宽度避免压住表单内容。
+	const scrollbarGutter = float64(14)
 	ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(12), s.PaddingRight(scrollbarGutter)).Children(func() {
 			padding := float64(40)
 			if a.isAndroid() {
 				padding = 24
 			}
-			a.editorForm(d, pw-padding)
+			a.editorForm(d, pw-padding-scrollbarGutter)
 		})
 	})
 

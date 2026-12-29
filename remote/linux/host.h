@@ -6,7 +6,7 @@ typedef struct hp_host hp_host;
 enum { HP_OK, HP_DISPLAY, HP_CAPTURE, HP_INPUT, HP_CODEC, HP_SESSION, HP_TRANSPORT, HP_STALL };
 int hp_preflight(int control);
 int hp_desktop_active(void);
-hp_host *hp_open(const char *local, const char *peer, int control,int codec);
+hp_host *hp_open(const char *local, const char *peer, int control, int codec, int show_cursor);
 int hp_capture(hp_host *h,uint8_t *data,int cap,int *width,int *height);
 int hp_publish(hp_host *h,const uint8_t *data,int len,int key,uint32_t ts);
 int hp_answer(hp_host *h, const char *offer, char *out, int len);

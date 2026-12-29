@@ -11,9 +11,6 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.view.WindowManager
-import androidx.activity.ComponentActivity
-import androidx.activity.result.ActivityResultLauncher
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -76,28 +73,6 @@ private class PhoneRemote : Remote {
                 "landscape" -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
                 else -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
             }
-        }
-    }
-
-    override fun exportSource() {
-        Native.onMain {
-            val a = Native.activity as ComponentActivity
-            val name = "hppet-remote-android-source.zip"
-            lateinit var picker: ActivityResultLauncher<String>
-            picker = a.activityResultRegistry.register("remote-source", ActivityResultContracts.CreateDocument("application/zip")) { uri ->
-                picker.unregister()
-                if (uri != null) kotlin.concurrent.thread {
-                    val success = runCatching {
-                        a.assets.open(name).use { src ->
-                            checkNotNull(a.contentResolver.openOutputStream(uri)).use { src.copyTo(it) }
-                        }
-                    }.isSuccess
-                    Native.onMain {
-                        android.widget.Toast.makeText(a, if (success) "已保存远程组件源码" else "无法保存源码", android.widget.Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
-            picker.launch(name)
         }
     }
 

@@ -1,4 +1,4 @@
-package com.ylk.hppet
+package com.hplusplus.hppdesk
 
 import android.app.Activity
 import android.content.BroadcastReceiver
@@ -26,11 +26,11 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
-import com.ylk.hppet.vpn.IVpnService
-import com.ylk.hppet.vpn.VpnBridgeClient
-import com.ylk.hppet.vpn.vpnNetwork
-import com.ylk.hppet.vpn.vpnNetworkRequest
-import com.ylk.hppet.vpn.vpnStartBlockReason
+import com.hplusplus.hppdesk.vpn.IVpnService
+import com.hplusplus.hppdesk.vpn.VpnBridgeClient
+import com.hplusplus.hppdesk.vpn.vpnNetwork
+import com.hplusplus.hppdesk.vpn.vpnNetworkRequest
+import com.hplusplus.hppdesk.vpn.vpnStartBlockReason
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -41,7 +41,7 @@ import java.util.concurrent.TimeUnit
 /**
  * 不依赖 Tauri 的 VPN 控制层：由 [HppetBridge] 从 Rust JNI 调用。
  *
- * 真正的 EasyTier 实例、TUN、内核和通知都在独立服务包 com.ylk.hppet.vpn 中，
+ * 真正的 EasyTier 实例、TUN、内核和通知都在独立服务包 com.hplusplus.hppdesk.vpn 中，
  * 主包只负责 UI、安装/授权引导与透传参数。
  */
 class VpnController(private val activity: Activity) {
@@ -67,7 +67,7 @@ class VpnController(private val activity: Activity) {
         serviceControlListener = listener
     }
 
-    private val binderEventCallback = object : com.ylk.hppet.vpn.IVpnEventCallback.Stub() {
+    private val binderEventCallback = object : com.hplusplus.hppdesk.vpn.IVpnEventCallback.Stub() {
         override fun onEvent(eventJson: String?) {
             val json = eventJson ?: return
             eventListener?.invoke(json)
@@ -303,7 +303,7 @@ class VpnController(private val activity: Activity) {
         connectLatch = CountDownLatch(1)
         ui.post {
             try {
-                val intent = Intent("com.ylk.hppet.vpn.action.CONNECT")
+                val intent = Intent("com.hplusplus.hppdesk.vpn.action.CONNECT")
                     .setComponent(VpnBridgeClient.CONNECT)
                 if (bridge.current() == null) {
                     intent.putExtras(Bundle().apply { putBinder("client", bridge.clientToken) })
@@ -341,7 +341,7 @@ class VpnController(private val activity: Activity) {
             put("routes", args.optJSONArray("routes") ?: JSONArray())
             put("dns", args.optJSONArray("dns") ?: JSONArray())
             put("mtu", args.optInt("mtu", 1300))
-            put("title", args.optString("title", "hppet"))
+            put("title", args.optString("title", "HppDesk"))
             put("text", args.optString("text", "组网运行中"))
             put("waitForIpMs", args.optLong("waitForIpMs", 30_000))
             put("autoRecover", true)
@@ -618,7 +618,7 @@ class VpnController(private val activity: Activity) {
     /** copy=true 复制到剪贴板；copy=false 用系统文件选择器保存（SAF）。 */
     fun exportScript(script: String, copy: Boolean): String {
         if (copy) {
-            val clip = ClipData.newPlainText("hppet 代理扩展脚本", script)
+            val clip = ClipData.newPlainText("HppDesk 代理扩展脚本", script)
             clip.description.extras = PersistableBundle().apply {
                 putBoolean("android.content.extra.IS_SENSITIVE", true)
             }

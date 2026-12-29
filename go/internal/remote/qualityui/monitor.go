@@ -9,6 +9,16 @@ import (
 	"hppet/internal/remote"
 )
 
+// 性能面板固定使用白色读数、不跟随主应用主题：远程画面与黑边本身始终是深色底，
+// 手机侧边栏性能面板只保留文字、不绘制底板，直接叠在远程画面上。
+// bitrateText 自动选择速率单位：不足 1 Mbps 用 kbps，否则用 Mbps。
+func bitrateText(mbps float64) string {
+	if mbps < 1 {
+		return fmt.Sprintf("%.0f kbps", mbps*1000)
+	}
+	return fmt.Sprintf("%.1f Mbps", mbps)
+}
+
 func statIcon(path string) *ui.SVG {
 	v, err := ui.ParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="` + path + `"/></svg>`))
 	if err != nil {
@@ -38,7 +48,7 @@ type MonitorPosition struct {
 	GrowLeft, GrowUp bool
 }
 
-// statMetrics 统一性能面板行样式：左描述、右参数，字号与行间距保持一致。
+// statMetrics 统一桌面性能面板行样式：左描述、右参数，字号与行间距保持一致。
 type statMetrics struct {
 	rowHeight, paddingY, paddingX, rowGap float32
 	labelWidth, labelSize, valueSize      float32
@@ -51,6 +61,24 @@ func statRow(label string, value func() string, m statMetrics) {
 	ui.Row().Style(s.Width(s.Fill), s.Height(m.rowHeight), s.Align(s.Center), s.Gap(m.rowGap)).Children(func() {
 		ui.Text(label).Style(s.Width(m.labelWidth), s.NoShrink(true), s.FontSize(m.labelSize), s.TextColor(s.Hex("#ffffff")), s.MaxLines(1), s.TextAlign(s.Start))
 		ui.Text(value).Style(s.Grow(1), s.MinWidth(0), s.FontSize(m.valueSize), s.TextColor(s.Hex("#ffffff")), s.MaxLines(1), s.TextAlign(s.End))
+	})
+}
+
+// railMetrics 用于安卓侧边栏的性能面板：只显示右侧参数，并留出更宽的边距。
+type railMetrics struct {
+	rowHeight, paddingY, paddingX, rowGap, valueSize float32
+}
+
+var railStats = railMetrics{rowHeight: 11, paddingY: 5, paddingX: 12, rowGap: 0, valueSize: 9}
+var railNarrowStats = railMetrics{rowHeight: 11, paddingY: 4, paddingX: 10, rowGap: 0, valueSize: 9}
+
+func statValueRow(value func() string, m railMetrics, alignRight bool) {
+	justify, align := s.Justify(s.Start), s.TextAlign(s.Start)
+	if alignRight {
+		justify, align = s.Justify(s.End), s.TextAlign(s.End)
+	}
+	ui.Row().Style(s.Width(s.Fill), s.Height(m.rowHeight), s.Align(s.Center), justify).Children(func() {
+		ui.Text(value).Style(s.Width(s.Fill), s.FontSize(m.valueSize), s.TextColor(s.Hex("#ffffff")), s.MaxLines(1), align)
 	})
 }
 
@@ -81,11 +109,20 @@ func CompactMonitor(route func() string, stats func() remote.VideoStats, top s.A
 // 在黑色操作栏中显示链路、延迟、帧率、码率、丢包、分辨率、编码和解码。
 // width 必须是确定的宽度，否则文字会把黑框撑出操作栏右侧并被屏幕裁切。
 func RailMonitor(route func() string, stats func() remote.VideoStats, width float32) {
-	// 横屏操作栏收窄后，面板需要同时收紧边距、字段列宽和字号，
-	// 但仍要完整显示“分辨率 / 编码 / 解码”的字段名和读数。
-	m := denseStats
+	railMonitor(route, stats, width, true)
+}
+
+// LeftRailMonitor 与 RailMonitor 内容一致，读数左对齐，用于横屏左侧黑边。
+func LeftRailMonitor(route func() string, stats func() remote.VideoStats, width float32) {
+	railMonitor(route, stats, width, false)
+}
+
+func railMonitor(route func() string, stats func() remote.VideoStats, width float32, alignRight bool) {
+	// 横屏操作栏收窄后，面板需要同时收紧边距和字号，但仍要完整显示
+	// 全部参数读数；仅保留右侧参数，不再绘制底框和字段名。
+	m := railStats
 	if width <= 92 {
-		m = narrowStats
+		m = railNarrowStats
 	}
 	value := func(fn func(remote.VideoStats) string) func() string {
 		return func() string {
@@ -96,28 +133,23 @@ func RailMonitor(route func() string, stats func() remote.VideoStats, width floa
 			return fn(info)
 		}
 	}
-	ui.Column().Style(s.Width(width), s.Radius(8), s.Background(s.RGBA(0, 0, 0, .84)),
-		s.BorderWidth(1), s.BorderColor(s.RGBA(255, 255, 255, .14)), s.NoShrink(true)).Children(func() {
-		// 横屏操作栏高度只有 360 DIP，性能面板必须使用紧凑行高给下方按钮留出空间。
-		ui.Column().Style(s.Width(s.Fill), s.Padding(m.paddingY, m.paddingX), s.Gap(m.rowGap)).Children(func() {
-			// 链路同样使用左描述、右参数行，不再作为独立标题。
-			statRow("链路", func() string { return routeText(route) }, m)
-			statRow("延迟", value(func(info remote.VideoStats) string {
-				if info.RTT <= 0 {
-					return "—"
-				}
-				if info.RTT < 1 {
-					return "<1 ms"
-				}
-				return fmt.Sprintf("%.0f ms", info.RTT)
-			}), m)
-			statRow("帧率", value(func(info remote.VideoStats) string { return fmt.Sprintf("%.0f FPS", info.FPS) }), m)
-			statRow("码率", value(func(info remote.VideoStats) string { return fmt.Sprintf("%.1f Mbps", info.Mbps) }), m)
-			statRow("丢包", value(func(info remote.VideoStats) string { return fmt.Sprintf("%.2f%%", info.Loss) }), m)
-			statRow("分辨率", value(func(info remote.VideoStats) string { return fmt.Sprintf("%d × %d", info.Width, info.Height) }), m)
-			statRow("编码", value(func(info remote.VideoStats) string { return info.Codec.String() }), m)
-			statRow("解码", value(func(info remote.VideoStats) string { return info.Decoder }), m)
-		})
+	ui.Column().Style(s.Width(width), s.Padding(m.paddingY, m.paddingX), s.Gap(m.rowGap), s.NoShrink(true)).Label("性能面板").Children(func() {
+		statValueRow(func() string { return routeText(route) }, m, alignRight)
+		statValueRow(value(func(info remote.VideoStats) string {
+			if info.RTT <= 0 {
+				return "—"
+			}
+			if info.RTT < 1 {
+				return "<1 ms"
+			}
+			return fmt.Sprintf("%.0f ms", info.RTT)
+		}), m, alignRight)
+		statValueRow(value(func(info remote.VideoStats) string { return fmt.Sprintf("%.0f FPS", info.FPS) }), m, alignRight)
+		statValueRow(value(func(info remote.VideoStats) string { return bitrateText(info.Mbps) }), m, alignRight)
+		statValueRow(value(func(info remote.VideoStats) string { return fmt.Sprintf("%.2f%%", info.Loss) }), m, alignRight)
+		statValueRow(value(func(info remote.VideoStats) string { return fmt.Sprintf("%d × %d", info.Width, info.Height) }), m, alignRight)
+		statValueRow(value(func(info remote.VideoStats) string { return info.Codec.String() }), m, alignRight)
+		statValueRow(value(func(info remote.VideoStats) string { return info.Decoder }), m, alignRight)
 	})
 }
 
@@ -145,7 +177,7 @@ func phoneMonitor(route func() string, stats func() remote.VideoStats, top s.Att
 		})
 	}
 	ui.Column().Style(s.Position(s.Absolute), top, s.Width(122), s.Radius(12), s.Padding(0, 10, 8, 10),
-		s.Background(s.RGBA(250, 252, 255, .96)), s.BorderWidth(1), s.BorderColor(white.Alpha(.76)),
+		s.Background(s.RGBA(250, 252, 255, .96)), s.BorderWidth(1), s.BorderColor(s.RGBA(255, 255, 255, .76)),
 		s.Shadow(s.BoxShadow{Y: 4, Blur: 16, Color: s.RGBA(34, 55, 101, .16)})).PassThrough(true).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(28), s.Align(s.Center), s.Gap(6)).Children(func() {
 			ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(func() s.Color {
@@ -352,7 +384,7 @@ func monitor(route func() string, stats func() remote.VideoStats, anchor s.Attr,
 				statRow("链路", func() string { return routeText(route) }, m)
 				statRow("延迟", infoValue(delayValue), m)
 				statRow("帧率", infoValue(func(i remote.VideoStats) string { return fmt.Sprintf("%.0f FPS", i.FPS) }), m)
-				statRow("码率", infoValue(func(i remote.VideoStats) string { return fmt.Sprintf("%.1f Mbps", i.Mbps) }), m)
+				statRow("码率", infoValue(func(i remote.VideoStats) string { return bitrateText(i.Mbps) }), m)
 				statRow("丢包", infoValue(func(i remote.VideoStats) string { return fmt.Sprintf("%.2f%%", i.Loss) }), m)
 				statRow("分辨率", infoValue(func(i remote.VideoStats) string { return fmt.Sprintf("%d × %d", i.Width, i.Height) }), m)
 				statRow("编码", infoValue(func(i remote.VideoStats) string { return i.Codec.String() }), m)

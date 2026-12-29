@@ -128,13 +128,12 @@ jobs:
           set -euo pipefail
           cd go
           go tool mygo build -platform windows/amd64
-          for file in hppet-remote.exe hppet-media.dll hppet-remote-source.zip hppet-unlock.dll; do
+          for file in hppet-remote.exe hppet-media.dll hppet-unlock.dll; do
             cmp "resources/windows-amd64/$file" "dist/windows-amd64/$file"
           done
           test -f "dist/windows-amd64/hppet-setup-${VERSION}-amd64.exe"
           mkdir -p ../release-assets
           cp "dist/windows-amd64/hppet-setup-${VERSION}-amd64.exe" ../release-assets/
-          cp "dist/windows-amd64/hppet-remote-source.zip" "../release-assets/hppet-remote-source-${VERSION}.zip"
 
       - name: Prepare Windows developer package
         shell: bash
@@ -142,7 +141,7 @@ jobs:
           set -euo pipefail
           rm -rf windows-dev-package
           mkdir -p windows-dev-package
-          for file in hppdesk.exe hppet-unlock.dll hppet-remote.exe hppet-media.dll hppet-remote-source.zip; do
+          for file in hppdesk.exe hppet-unlock.dll hppet-remote.exe hppet-media.dll; do
             cp "go/dist/windows-amd64/$file" windows-dev-package/
           done
           cp go/build/windows/install-unlock-dev.ps1 windows-dev-package/
@@ -215,15 +214,35 @@ jobs:
           go-version-file: go/go.mod
           cache-dependency-path: go/go.sum
 
+      - name: Install Linux remote build dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential cmake pkg-config bzip2 \
+            libwayland-dev libwayland-bin libx264-164 ffmpeg
+
+      - name: Build Linux remote worker
+        run: |
+          set -euo pipefail
+          bash remote/linux/build-dev.sh --worker-only
+          test -x target/remote-linux/hppet-remote
+          mkdir -p go/resources/linux-amd64
+          install -m 755 target/remote-linux/hppet-remote go/resources/linux-amd64/hppet-remote
+
       - name: Build Linux desktop
         env:
           VERSION: ${{ needs.validate.outputs.version }}
+          GOFLAGS: -tags hppet_remote
         run: |
           set -euo pipefail
           cd go
           go tool mygo build -platform linux/amd64
           dir="dist/linux-amd64"
           test -f "$dir/hppet-${VERSION}-linux-amd64.tar.gz"
+          test -x "$dir/hppet-remote"
+          tar -tzf "$dir/hppet-${VERSION}-linux-amd64.tar.gz" > "$RUNNER_TEMP/linux-tar-files.txt"
+          grep -qx hppet-remote "$RUNNER_TEMP/linux-tar-files.txt"
           mkdir -p ../release-assets
           cp "$dir/hppet-${VERSION}-linux-amd64.tar.gz" ../release-assets/
           cp "$dir/install.sh" "$dir/PKGBUILD" ../release-assets/
@@ -238,8 +257,36 @@ jobs:
           dir="go/dist/linux-amd64"
           app_dir="$PWD/build-appimage/AppDir"
           rm -rf "$PWD/build-appimage"
-          mkdir -p "$app_dir/usr/bin" "$app_dir/usr/share/icons/hicolor/256x256/apps" "$app_dir/usr/share/applications"
+          mkdir -p "$app_dir/usr/bin" "$app_dir/usr/lib" "$app_dir/usr/share/icons/hicolor/256x256/apps" "$app_dir/usr/share/applications"
           cp "$dir/hppet" "$app_dir/usr/bin/hppet"
+          cp "$dir/hppet-remote" "$app_dir/usr/bin/hppet-remote"
+          # 默认 H.264 被控端在运行时 dlopen libx264；把运行库随 AppImage 一起携带，
+          # 普通 Arch 机器无需再安装 x264/openh264 即可直接共享屏幕。
+          x264="$(ldconfig -p | awk '$1 ~ /^libx264\.so/ {print $NF; exit}')"
+          test -n "$x264"
+          cp -L "$x264" "$app_dir/usr/lib/"
+          # ffmpeg 的依赖放在私有目录，通过 usr/bin/ffmpeg 包装脚本注入库路径，
+          # 避免污染 hppet 主程序的库搜索路径，也避免与宿主桌面库冲突。
+          ffmpeg="$(command -v ffmpeg)"
+          test -n "$ffmpeg"
+          ffmpeg_root="$app_dir/usr/libexec/hppet"
+          mkdir -p "$ffmpeg_root/ffmpeg-lib"
+          cp -L "$ffmpeg" "$ffmpeg_root/ffmpeg"
+          ldd "$ffmpeg" | awk '{for (i=1;i<=NF;i++) if ($i ~ /^\//) print $i}' | while read -r lib; do
+            base="$(basename "$lib")"
+            case "$base" in
+              libc.so.*|libm.so.*|libdl.so.*|libpthread.so.*|librt.so.*|libresolv.so.*|ld-linux*.so.*) continue ;;
+            esac
+            cp -L "$lib" "$ffmpeg_root/ffmpeg-lib/" || true
+          done
+          cat > "$app_dir/usr/bin/ffmpeg" <<'EOF'
+          #!/bin/sh
+          HERE="$(cd "$(dirname "$0")/.." && pwd)"
+          LD_LIBRARY_PATH="$HERE/libexec/hppet/ffmpeg-lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          export LD_LIBRARY_PATH
+          exec "$HERE/libexec/hppet/ffmpeg" "$@"
+          EOF
+          chmod +x "$app_dir/usr/bin/ffmpeg"
           cp "$dir/hppet-256x256.png" "$app_dir/hppet.png"
           cp "$dir/hppet-256x256.png" "$app_dir/usr/share/icons/hicolor/256x256/apps/hppet.png"
           cp "$dir/hppet.desktop" "$app_dir/hppet.desktop"
@@ -248,9 +295,11 @@ jobs:
           cat > "$app_dir/AppRun" <<'EOF'
           #!/bin/sh
           HERE="$(dirname "$(readlink -f "$0")")"
+          export PATH="$HERE/usr/bin:$PATH"
+          export LD_LIBRARY_PATH="$HERE/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           exec "$HERE/usr/bin/hppet" "$@"
           EOF
-          chmod +x "$app_dir/AppRun" "$app_dir/usr/bin/hppet"
+          chmod +x "$app_dir/AppRun" "$app_dir/usr/bin/hppet" "$app_dir/usr/bin/hppet-remote"
 
           curl -fsSL -o appimagetool \
             https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
@@ -262,6 +311,11 @@ jobs:
           (cd "$RUNNER_TEMP/appimage-check" && rm -rf squashfs-root && "$GITHUB_WORKSPACE/release-assets/hppet-linux-x86_64.AppImage" --appimage-extract >/dev/null)
           test -x "$RUNNER_TEMP/appimage-check/squashfs-root/AppRun"
           test -x "$RUNNER_TEMP/appimage-check/squashfs-root/usr/bin/hppet"
+          test -x "$RUNNER_TEMP/appimage-check/squashfs-root/usr/bin/hppet-remote"
+          ls "$RUNNER_TEMP/appimage-check/squashfs-root/usr/lib"/libx264.so* >/dev/null
+          test -x "$RUNNER_TEMP/appimage-check/squashfs-root/usr/bin/ffmpeg"
+          ffmpeg_help="$("$RUNNER_TEMP/appimage-check/squashfs-root/usr/bin/ffmpeg" -hide_banner -h encoder=libx265)"
+          grep -q "libx265" <<<"$ffmpeg_help"
           test -f "$RUNNER_TEMP/appimage-check/squashfs-root/hppet.desktop"
 
       - name: Sign AppImage
@@ -424,8 +478,6 @@ jobs:
             test -n "${MYGO_ANDROID_KEYSTORE_PASSWORD:-}"
           fi
           mkdir -p release-assets
-          cp go/modules/androidbridge/kotlin/src/main/assets/hppet-remote-android-source.zip \
-            "release-assets/hppet-remote-android-source-${VERSION}.zip"
           cd go
 
           go tool mygo build -platform android/arm64
@@ -438,7 +490,7 @@ jobs:
           test -f "dist/android/hppet-${VERSION}.apk"
           cp "dist/android/hppet-${VERSION}.apk" ../release-assets/hppet-android-x86_64-release.apk
 
-      - name: Verify APKs, receivers, source and VPN signatures
+      - name: Verify APKs, receivers and VPN signatures
         env:
           INPUT_SIGNED: ${{ inputs.signed }}
         run: |
@@ -478,7 +530,6 @@ jobs:
             test "$(unzip -Z1 "$f" | grep '/libhppetremote.so$')" = "lib/$abi/libhppetremote.so"
             unzip -p "$f" "lib/$abi/libhppetremote.so" | cmp - "$src/jniLibs/$abi/libhppetremote.so"
             unzip -p "$f" assets/vpn-service.apk | cmp - "$component"
-            unzip -p "$f" assets/hppet-remote-android-source.zip | cmp - "$src/assets/hppet-remote-android-source.zip"
           done
 
       - name: List Android assets
@@ -537,13 +588,13 @@ jobs:
                 signature: fs
                   .readFileSync(`sigs/hppet-setup-${version}-amd64.exe.sig`, "utf8")
                   .trim(),
-                url: `https://github.com/xhaoh94/hppet/releases/download/app-v${version}/hppet-setup-${version}-amd64.exe`,
+                url: `https://github.com/xhaoh94/HppDesk/releases/download/app-v${version}/hppet-setup-${version}-amd64.exe`,
               },
               "linux-x86_64": {
                 signature: fs
                   .readFileSync("sigs/hppet-linux-x86_64.AppImage.sig", "utf8")
                   .trim(),
-                url: `https://github.com/xhaoh94/hppet/releases/download/app-v${version}/hppet-linux-x86_64.AppImage`,
+                url: `https://github.com/xhaoh94/HppDesk/releases/download/app-v${version}/hppet-linux-x86_64.AppImage`,
               },
             },
           };
@@ -582,7 +633,7 @@ jobs:
         run: |
           set -euo pipefail
           curl -fsSL --retry 3 --retry-delay 2 \
-            "https://purge.jsdelivr.net/gh/xhaoh94/hppet@main/updates/latest.json"
+            "https://purge.jsdelivr.net/gh/xhaoh94/HppDesk@main/updates/latest.json"
 
       - name: Write summary
         run: |
@@ -590,7 +641,6 @@ jobs:
           ## 构建完成
 
           - Windows x64：NSIS 安装包 `hppet-setup-<version>-amd64.exe`（含 minisign `.sig`）
-          - Windows 远程组件对应源码 `hppet-remote-source-<version>.zip`（AGPL-3.0）
           - Linux x64：AppImage `hppet-linux-x86_64.AppImage`（含 minisign `.sig`），另附 tar.gz + `install.sh` + `PKGBUILD`（附图标）
           - Android：arm64-v8a + x86_64 APK
 

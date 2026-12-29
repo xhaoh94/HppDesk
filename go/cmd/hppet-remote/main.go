@@ -68,7 +68,7 @@ func run(ctx context.Context, c remote.Command, cmds <-chan remote.Command) erro
 	if c.Local == "" || c.Local != remote.IPv4(c.Local) {
 		return errors.New("本机地址无效")
 	}
-	if c.LAN.Prefix.IsValid() && (c.LAN.IP() != c.Local || !c.LAN.Current() || (c.Op == "view" && !c.LAN.Allows(c.Target.IP))) {
+	if c.LAN.Enabled() && !c.LAN.All && (c.LAN.IP() != c.Local || !c.LAN.Current() || (c.Op == "view" && !c.LAN.Allows(c.Target.IP))) {
 		return errors.New("局域网地址已变化，请刷新后重试")
 	}
 	switch c.Op {

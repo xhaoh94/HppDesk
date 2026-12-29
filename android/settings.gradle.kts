@@ -17,5 +17,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "hppet"
+rootProject.name = "HppDesk"
 include(":vpn-service")

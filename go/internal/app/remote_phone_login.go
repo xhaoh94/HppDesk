@@ -66,30 +66,46 @@ func (a *App) phoneConnectionPage(v *phoneViewer) {
 	ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		ui.Column().Style(
 			s.Width(s.Fill),
-			s.MinHeight(func() float32 { return ui.Current().Size().Get().Height }),
+			// 根视图会为状态栏/导航栏留出安全区，ScrollView 可见高度必须减去这些
+			// insets；否则内容比视口高，连接面板会被整体向下挤。
+			s.MinHeight(func() float32 {
+				c := ui.Current()
+				size := c.Size().Get()
+				ins := c.SafeArea().Get()
+				return max(0, size.Height-ins.Top-ins.Bottom)
+			}),
+			s.Position(s.Relative),
 			s.Align(s.Center),
 		).Draw(phoneLoginBackdrop).Children(func() {
+			// 标题栏绝对定位在顶部，不参与流式布局，避免把居中卡片往下挤。
 			ui.Column().Style(
-				s.Width(s.Fill), s.MaxWidth(430), s.Padding(10, 14, 0, 6), s.Gap(0),
+				s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0),
+				s.Width(s.Fill), s.Align(s.Center),
 			).Children(func() {
-				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-					ui.ButtonBase().Label("返回").Style(
-						s.Width(38), s.Height(38), s.Radius(19), s.Align(s.Center), s.Justify(s.Center),
-						s.Cursor(s.CursorPointer), s.Background(s.Transparent),
-						s.Hover(s.Background(phoneLoginInk.Alpha(.05))),
-					).OnClick(a.resetRemote).Children(func() {
-						ui.Icon(iconChevronLeft).Style(s.FontSize(25), s.TextColor(phoneLoginInk))
-					})
-					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-						ui.Text("远程控制").Style(s.FontSize(20), s.FontWeight(s.Bold), s.TextColor(phoneLoginInk))
-						ui.Text("连接到被控设备").Style(s.FontSize(12), s.TextColor(phoneLoginMuted))
+				// 标题栏横跨整窗，保证返回按钮始终靠屏幕左上角；中间的连接卡片仍保持 430 宽居中。
+				ui.Column().Style(
+					s.Width(s.Fill), s.Padding(10, 14, 0, 0), s.Gap(0),
+				).Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+						// 34 宽圆形按钮让 25 号返回箭头左缘正好落在内容左边距（与卡片左缘对齐）。
+						ui.ButtonBase().Label("返回").Style(
+							s.Width(34), s.Height(34), s.Radius(17), s.Align(s.Center), s.Justify(s.Center),
+							s.Cursor(s.CursorPointer), s.Background(s.Transparent),
+							s.Hover(s.Background(phoneLoginInk.Alpha(.05))),
+						).OnClick(a.resetRemote).Children(func() {
+							ui.Icon(iconChevronLeft).Style(s.FontSize(25), s.TextColor(phoneLoginInk))
+						})
+						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+							ui.Text("远程控制").Style(s.FontSize(20), s.FontWeight(s.Bold), s.TextColor(phoneLoginInk))
+							ui.Text("连接到被控设备").Style(s.FontSize(12), s.TextColor(phoneLoginMuted))
+						})
 					})
 				})
 			})
 
 			ui.Column().Style(
 				s.Width(s.Fill), s.MaxWidth(430), s.Grow(1),
-				s.Padding(8, 14, 48, 14), s.Align(s.Center), s.Justify(s.Center),
+				s.Padding(80, 14, 80, 14), s.Align(s.Center), s.Justify(s.Center),
 			).Children(func() {
 				ui.Column().Style(
 					s.Width(s.Fill), s.Radius(22), s.Padding(20, 18, 17, 18), s.Gap(0),
@@ -97,7 +113,7 @@ func (a *App) phoneConnectionPage(v *phoneViewer) {
 					s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.35)),
 					s.Shadow(s.BoxShadow{Y: 10, Blur: 30, Color: phoneLoginCardShadow}),
 					s.Align(s.Start),
-				).Children(func() {
+				).Label("连接面板").Children(func() {
 					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(14)).Children(func() {
 						ui.Box().Style(
 							s.Width(62), s.Height(62), s.Radius(16), s.Align(s.Center), s.Justify(s.Center),
@@ -122,64 +138,73 @@ func (a *App) phoneConnectionPage(v *phoneViewer) {
 
 					ui.Box().Style(s.Width(s.Fill), s.Height(1), s.MarginTop(16), s.MarginBottom(14), s.Background(phoneLoginDivider))
 
-					ui.Text("访问密码").Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(phoneLoginInk))
-					ui.Text(v.message).Style(s.FontSize(12.5), s.TextColor(phoneLoginMuted), s.MarginTop(4), s.MaxLines(2))
-
 					ui.Dynamic(func() {
-						if !v.busy.Get() {
-							submit := func() { a.loginPhone(v) }
-							ui.Row().Style(
-								s.Width(s.Fill), s.Height(52), s.Radius(14), s.Align(s.Center), s.Gap(10),
-								s.Padding(0, 8, 0, 14), s.MarginTop(12),
-								s.Background(phoneLoginFieldBg), s.BorderWidth(1), s.BorderColor(phoneLoginFieldLine),
-								s.FocusWithin(s.BorderColor(phoneLoginAccent), s.Background(s.Palette.Surface)),
-							).Children(func() {
-								ui.Icon(iconLock).Style(s.FontSize(19), s.TextColor(phoneLoginMuted), s.NoShrink(true))
-								field := ui.TextInput(v.password)
-								field.Placeholder("访问密码（至少 6 个字符）")
-								field.Password(func() bool { return !v.revealPassword.Get() })
-								field.OnSubmit(submit)
-								field.Style(
-									s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Height(46), s.Padding(0),
-									s.FontSize(14.5), s.TextColor(phoneLoginInk), s.PlaceholderColor(phoneLoginMuted),
-									s.BorderWidth(0), s.Background(s.Transparent),
-								)
-								ui.ButtonBase().Label(func() string {
-									if v.revealPassword.Get() {
-										return "隐藏密码"
-									}
-									return "显示密码"
-								}).Style(
-									s.Width(36), s.Height(36), s.Radius(10), s.Align(s.Center), s.Justify(s.Center),
-									s.Cursor(s.CursorPointer), s.Hover(s.Background(phoneLoginAccent.Alpha(.08))),
-								).OnClick(func() {
-									v.revealPassword.Set(!v.revealPassword.Peek())
-									field.Focus()
-								}).Children(func() {
-									ui.Dynamic(func() {
-										glyph := iconEyeOff
+						if p := v.unlock.Get(); p != nil {
+							a.phoneUnlockForm(p)
+						}
+					})
+					ui.Show(func() bool { return v.unlock.Get() == nil }, func() {
+
+						ui.Text("访问密码").Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(phoneLoginInk))
+						ui.Text(v.message).Style(s.FontSize(12.5), s.TextColor(phoneLoginMuted), s.MarginTop(4), s.MaxLines(2))
+
+						ui.Dynamic(func() {
+							if !v.busy.Get() {
+								submit := func() { a.loginPhone(v) }
+								ui.Row().Style(
+									s.Width(s.Fill), s.Height(52), s.Radius(14), s.Align(s.Center), s.Gap(10),
+									s.Padding(0, 8, 0, 14), s.MarginTop(12),
+									s.Background(phoneLoginFieldBg), s.BorderWidth(1), s.BorderColor(phoneLoginFieldLine),
+									s.FocusWithin(s.BorderColor(phoneLoginAccent), s.Background(s.Palette.Surface)),
+								).Children(func() {
+									ui.Icon(iconLock).Style(s.FontSize(19), s.TextColor(phoneLoginMuted), s.NoShrink(true))
+									field := ui.TextInput(v.password)
+									field.Placeholder("访问密码（至少 6 个字符）")
+									field.Password(func() bool { return !v.revealPassword.Get() })
+									field.OnSubmit(submit)
+									field.Style(
+										s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Height(46), s.Padding(0),
+										s.FontSize(14.5), s.TextColor(phoneLoginInk), s.PlaceholderColor(phoneLoginMuted),
+										s.BorderWidth(0), s.Background(s.Transparent),
+									)
+									ui.ButtonBase().Label(func() string {
 										if v.revealPassword.Get() {
-											glyph = iconEye
+											return "隐藏密码"
 										}
-										ui.Icon(glyph).Style(s.FontSize(20), s.TextColor(phoneLoginMuted))
+										return "显示密码"
+									}).Style(
+										s.Width(36), s.Height(36), s.Radius(10), s.Align(s.Center), s.Justify(s.Center),
+										s.Cursor(s.CursorPointer), s.Hover(s.Background(phoneLoginAccent.Alpha(.08))),
+									).OnClick(func() {
+										v.revealPassword.Set(!v.revealPassword.Peek())
+										field.Focus()
+									}).Children(func() {
+										ui.Dynamic(func() {
+											glyph := iconEyeOff
+											if v.revealPassword.Get() {
+												glyph = iconEye
+											}
+											ui.Icon(glyph).Style(s.FontSize(20), s.TextColor(phoneLoginMuted))
+										})
 									})
 								})
-							})
-							ui.ButtonBase().Label("连接").Style(
-								s.Width(s.Fill), s.Height(54), s.MarginTop(16), s.Radius(9999),
-								s.Align(s.Center), s.Justify(s.Center), s.Gap(10), s.Cursor(s.CursorPointer),
-								s.Background(phoneLoginAccent), s.TextColor(s.Hex("#ffffff")),
-								s.Hover(s.Background(phoneLoginAccentHover)), s.Pressed(s.Opacity(.88)),
-								s.Shadow(s.BoxShadow{Y: 5, Blur: 14, Color: phoneLoginAccent.Alpha(.20)}),
-							).OnClick(submit).Children(func() {
-								ui.Icon(iconArrowRight).Style(s.FontSize(20), s.NoShrink(true), s.TextColor(s.Hex("#ffffff")))
-								ui.Text("连接").Style(s.FontSize(15.5), s.FontWeight(s.Semibold), s.TextColor(s.Hex("#ffffff")))
-							})
-						} else {
-							btn("取消连接", nil, s.Of(
-								btnOutlineStyle, s.Width(s.Fill), s.Height(54), s.MarginTop(16), s.Radius(9999),
-							)).OnClick(a.resetRemote)
-						}
+								ui.ButtonBase().Label("连接").Style(
+									s.Width(s.Fill), s.Height(54), s.MarginTop(16), s.Radius(9999),
+									s.Align(s.Center), s.Justify(s.Center), s.Gap(10), s.Cursor(s.CursorPointer),
+									s.Background(phoneLoginAccent), s.TextColor(s.Hex("#ffffff")),
+									s.Hover(s.Background(phoneLoginAccentHover)), s.Pressed(s.Opacity(.88)),
+									s.Shadow(s.BoxShadow{Y: 5, Blur: 14, Color: phoneLoginAccent.Alpha(.20)}),
+								).OnClick(submit).Children(func() {
+									ui.Icon(iconArrowRight).Style(s.FontSize(20), s.NoShrink(true), s.TextColor(s.Hex("#ffffff")))
+									ui.Text("连接").Style(s.FontSize(15.5), s.FontWeight(s.Semibold), s.TextColor(s.Hex("#ffffff")))
+								})
+							} else {
+								btn("取消连接", nil, s.Of(
+									btnOutlineStyle, s.Width(s.Fill), s.Height(54), s.MarginTop(16), s.Radius(9999),
+								)).OnClick(a.resetRemote)
+							}
+						})
+
 					})
 
 					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(7), s.MarginTop(15)).Children(func() {

@@ -164,7 +164,8 @@ type App struct {
 	holdDelay time.Duration
 	touchSlop float64
 
-	peerGrid *peerGrid
+	peerGrid            *peerGrid
+	androidPortraitOnce sync.Once
 }
 
 // New 创建应用状态。
@@ -361,6 +362,9 @@ func (a *App) setPeerOrder(keys []string) {
 
 // StartPolling 启动事件订阅与时钟刷新；窗口关闭后自动停止。
 func (a *App) StartPolling() {
+	if runtime.GOOS == "android" {
+		a.androidPortraitOnce.Do(lockPhonePortrait)
+	}
 	c := ui.Current()
 	a.mu.Lock()
 	a.ctx = c

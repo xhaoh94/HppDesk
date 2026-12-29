@@ -50,11 +50,11 @@ func TestOverviewSingleScroll(t *testing.T) {
 	tt.SetInsets(24, 0, 12, 0)
 	tt.Frame()
 	g := a.peerGrid
-	nav := peerBox(t, tt, "组网")
-	// 在统计卡和远端卡片上起滑，都必须带动同一整页，底部导航不能跟着走。
+	nav := peerBox(t, tt, "远程")
+	// 在统计卡和远端卡片上起滑，都必须带动同一整页，固定侧边栏不能跟着走。
 	for _, name := range []string{"节点数", "alpha"} {
 		before := map[string]float32{}
-		for _, label := range []string{"未连接", "节点数", "节点列表", "local-box", "alpha", "日志"} {
+		for _, label := range []string{"节点数", "节点列表", "local-box", "alpha", "日志"} {
 			before[label] = peerBox(t, tt, label).Y
 		}
 		y := g.scroll.Y()
@@ -75,13 +75,14 @@ func TestOverviewSingleScroll(t *testing.T) {
 				t.Fatalf("swipe on %q moved %q by %v, page by %v", name, label, moved, delta)
 			}
 		}
-		assertPeerAt(t, tt, "组网", nav)
+		assertPeerAt(t, tt, "远程", nav)
 	}
 	tt.Scroll(g.page.Bounds().Center(), 0, g.scroll.MaxY())
 	last, footer := g.slots["gamma"].Bounds(), peerBox(t, tt, "尚未更新")
-	if last.Y+last.H > footer.Y || !g.page.Bounds().Contains(footer.Center()) || footer.Y+footer.H > nav.Y {
-		t.Fatalf("last card or footer covered: last=%v footer=%v nav=%v", last, footer, nav)
+	if last.Y+last.H > footer.Y || !g.page.Bounds().Contains(footer.Center()) {
+		t.Fatalf("last card or footer covered: last=%v footer=%v", last, footer)
 	}
+	assertPeerAt(t, tt, "远程", nav)
 }
 
 func TestPeerDragPageEdge(t *testing.T) {
@@ -113,7 +114,7 @@ func TestPeerDragPageEdge(t *testing.T) {
 
 func TestPeerDragScrolledTouch(t *testing.T) {
 	a, tt := peerTestWindow(t)
-	tt.Resize(360, 720)
+	tt.Resize(760, 500)
 	tt.SetInsets(31, 0, 12, 7)
 	tt.SetScale(3)
 	tt.Frame()
@@ -145,10 +146,10 @@ func TestPeerDragScrolledTouch(t *testing.T) {
 	moved.X += 16
 	moved.Y += 5
 	assertPeerAt(t, tt, "alpha", moved)
-	// 字段数不同的两张卡片换位时，标题仍应落在相同的行上。
-	delta := second.Y - first.Y
-	tt.MoveTo(ui.Point{X: start.X, Y: start.Y + delta})
-	if got := peerBox(t, tt, "beta"); math.Abs(float64(got.Y-first.Y)) > 0.05 {
+	// 字段数不同的两张卡片换位时，标题仍应落在分给它的格子上。
+	deltaX, deltaY := second.X-first.X, second.Y-first.Y
+	tt.MoveTo(ui.Point{X: start.X + deltaX, Y: start.Y + deltaY})
+	if got := peerBox(t, tt, "beta"); math.Abs(float64(got.X-first.X)) > 0.05 || math.Abs(float64(got.Y-first.Y)) > 0.05 {
 		t.Fatalf("beta did not take alpha's slot: got %v want %v", got, first)
 	}
 	if len(a.PeerOrder.Peek()) != 0 {

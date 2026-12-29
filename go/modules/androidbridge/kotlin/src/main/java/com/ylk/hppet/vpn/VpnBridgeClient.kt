@@ -1,4 +1,4 @@
-package com.ylk.hppet.vpn
+package com.hplusplus.hppdesk.vpn
 
 import android.app.Activity
 import android.content.BroadcastReceiver
@@ -19,7 +19,7 @@ import java.util.concurrent.TimeUnit
 /** 主包持有的控制连接。只有旧版服务组件需要跨包 bindService。 */
 internal class VpnBridgeClient(private val context: Context) {
     companion object {
-        const val PACKAGE = "com.ylk.hppet.vpn"
+        const val PACKAGE = "com.hplusplus.hppdesk.vpn"
         const val TAG = "hppet-vpn-plugin"
         val CONNECT = ComponentName(PACKAGE, "$PACKAGE.VpnConnectActivity")
         private val BRIDGE = ComponentName(PACKAGE, "$PACKAGE.VpnBridgeService")
@@ -48,7 +48,7 @@ internal class VpnBridgeClient(private val context: Context) {
     // 仅报告已安装组件的恢复能力，不因旧组件缺少此能力而阻止正常组网。
     fun supportsRecovery(): Boolean = try {
         pm.getApplicationInfo(PACKAGE, PackageManager.GET_META_DATA).metaData
-            ?.getBoolean("com.ylk.hppet.vpn.AUTO_RECOVERY") == true
+            ?.getBoolean("com.hplusplus.hppdesk.vpn.AUTO_RECOVERY") == true
     } catch (_: PackageManager.NameNotFoundException) {
         false
     }
@@ -63,7 +63,7 @@ internal class VpnBridgeClient(private val context: Context) {
     fun validate(info: PackageInfo?) {
         checkNotNull(info) { "VPN 服务组件未安装，请先在设置中安装服务组件" }
         val app = checkNotNull(info.applicationInfo) { "无法读取 VPN 服务组件信息" }
-        check(app.enabled) { "VPN 服务组件已停用，请在系统应用管理中启用 hppet VPN 服务" }
+        check(app.enabled) { "VPN 服务组件已停用，请在系统应用管理中启用 HppDesk VPN 服务" }
         check(app.flags and ApplicationInfo.FLAG_SUSPENDED == 0) { "VPN 服务组件已被系统暂停，请先解除应用限制" }
         when (pm.checkSignatures(context.packageName, PACKAGE)) {
             PackageManager.SIGNATURE_MATCH -> Unit
@@ -165,7 +165,7 @@ internal class VpnBridgeClient(private val context: Context) {
     private fun contactRunningProcess(attach: Boolean): Boolean {
         val done = CountDownLatch(1)
         var available = false
-        val request = Intent("com.ylk.hppet.vpn.action.REATTACH")
+        val request = Intent("com.hplusplus.hppdesk.vpn.action.REATTACH")
             .setPackage(PACKAGE)
             .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY or Intent.FLAG_RECEIVER_FOREGROUND)
         if (attach) request.putExtras(Bundle().apply { putBinder("client", clientToken) })

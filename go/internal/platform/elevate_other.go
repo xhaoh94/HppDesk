@@ -32,3 +32,8 @@ func ShellOpen(file, params string) error {
 func RelaunchAsAdmin() error {
 	return fmt.Errorf("当前平台不支持以管理员重启")
 }
+
+// RelaunchAsAdminUI 在非 Windows 平台没有意义。
+func RelaunchAsAdminUI() error {
+	return RelaunchAsAdmin()
+}

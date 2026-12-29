@@ -42,6 +42,12 @@ func (r *remoteState) closeView(v *remoteView) {
 	}
 }
 
+// closeRemoteView 关闭查看端后稍后重新探测，同步主机的占用状态。
+func (a *App) closeRemoteView(v *remoteView) {
+	a.remote.closeView(v)
+	a.scheduleRemoteCheck(1200 * time.Millisecond)
+}
+
 func (a *App) openView(target remote.Peer, local string, lan remote.LAN) {
 	r, win := a.remote, a.win
 	key := a.recentKey(target)
@@ -91,7 +97,7 @@ func (a *App) onViewEvent(v *remoteView, ev remote.Event) {
 	}
 	switch ev.State {
 	case "exit":
-		r.closeView(v)
+		a.closeRemoteView(v)
 	case "quality":
 		// 连接阶段也可能因为本机缺少首选解码器而自动降级；此时保存
 		// 实际协商成功的编码，避免下次连接重复走失败的首选项。
@@ -100,6 +106,7 @@ func (a *App) onViewEvent(v *remoteView, ev remote.Event) {
 		}
 	case "viewing":
 		a.setDevicePrefs(v.key, remote.Quality{}, ev.Platform)
+		a.setDeviceWake(v.key, ev.Wake[:])
 		if ev.DevicePassword != "" {
 			a.setDevicePassword(v.key, ev.DevicePassword)
 			ev.DevicePassword = ""

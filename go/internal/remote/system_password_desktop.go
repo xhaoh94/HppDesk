@@ -1,4 +1,4 @@
-//go:build amd64 && (windows || (linux && !android && hppet_remote))
+//go:build (amd64 && (windows || (linux && !android))) || android
 
 package remote
 
@@ -75,6 +75,37 @@ func UpdateSystemPassword(key string, pw []byte) error {
 	return os.WriteFile(path, sealed, 0600)
 }
 
+// SetSystemPassword 保存用户在设备菜单里手动填写的系统密码（可能尚未出现
+// 过一次成功的系统解锁）。它使用单独的手动身份前缀，仍受本机密钥加密；
+// 首次解锁且勾选保存时，会由 SaveSystemPassword 换成绑定账户的记录。
+func SetSystemPassword(key string, pw []byte) error {
+	if key == "" {
+		return errors.New("设备标识为空")
+	}
+	if len(pw) == 0 || len(pw) > 512 {
+		return errors.New("锁屏密码长度无效")
+	}
+	path, err := systemPath(key)
+	if err != nil {
+		return err
+	}
+	id := manualIdentity(key)
+	raw := append(id[:], pw...)
+	defer clear(raw)
+	data, err := protectSystem(raw, true)
+	if err != nil {
+		return err
+	}
+	if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0600)
+}
+
+func manualIdentity(key string) [32]byte {
+	return sha256.Sum256(fmt.Appendf(nil, "manual/%q", key))
+}
+
 func (i LoginInfo) identity(key string) [32]byte {
 	return sha256.Sum256(fmt.Appendf(nil, "%x/%q/%q/%q", i.Binding, key, i.Platform, i.Account))
 }
@@ -111,8 +142,9 @@ func (i LoginInfo) SystemPassword(key string) []byte {
 	}
 	raw, err := protectSystem(data, false)
 	defer clear(raw)
-	id := i.identity(key)
-	if err != nil || len(raw) <= len(id) || len(raw) > len(id)+512 || !bytes.Equal(raw[:len(id)], id[:]) {
+	id, manual := i.identity(key), manualIdentity(key)
+	if err != nil || len(raw) <= len(id) || len(raw) > len(id)+512 ||
+		(!bytes.Equal(raw[:len(id)], id[:]) && !bytes.Equal(raw[:len(id)], manual[:])) {
 		return nil
 	}
 	return bytes.Clone(raw[len(id):])
