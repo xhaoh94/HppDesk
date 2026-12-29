@@ -80,6 +80,6 @@ pwsh -NoProfile -File .\install-unlock-dev.ps1 -Remove
 
 本项目整体按 [GNU AGPL v3.0](../LICENSE)（AGPL-3.0-only）许可，远程进程 go/cmd/hppet-remote、原生组件 remote 及通信接口 go/internal/remote 均适用该许可。各第三方依赖保留其自己的许可，详见 [第三方声明](../THIRD_PARTY_NOTICES.md)。
 
-upstream 取自 [LewisOrton/tailremote](https://github.com/LewisOrton/tailremote/tree/f35f2523b973c085f096e1505306072e11428e99) 的 TailRTC 和 Windows 主机媒体、输入子集。hppet 于 2026-12-23 增加接收 API、H.264 和 H.265 解包、AV1 分包与重组、丢包与拥塞反馈、ICE 控制端和本地与对端地址限制。同日扩展 TailRTC 的 H.264、HEVC、AV1 视频级别与 CaptureFit 采集限制，支持最高 4K 的协商和采集。Windows 采集改为使用当前交互桌面，禁用 TailRemote 托盘桥接和切换桌面。原始声明保存在 [upstream/THIRD_PARTY_LICENSES.md](upstream/THIRD_PARTY_LICENSES.md)。
+upstream 初始取自 [LewisOrton/tailremote](https://github.com/LewisOrton/tailremote/tree/f35f2523b973c085f096e1505306072e11428e99) 的 TailRTC 和 Windows 主机媒体、输入子集；后续同步的提交与差异记录见 [upstream/UPSTREAM.md](upstream/UPSTREAM.md)。hppet 于 2026-12-23 增加接收 API、H.264 和 H.265 解包、AV1 分包与重组、丢包与拥塞反馈、ICE 控制端和本地与对端地址限制。同日扩展 TailRTC 的 H.264、HEVC、AV1 视频级别与 CaptureFit 采集限制，支持最高 4K 的协商和采集。Windows 采集改为使用当前交互桌面，禁用 TailRemote 托盘桥接和切换桌面。原始声明保存在 [upstream/THIRD_PARTY_LICENSES.md](upstream/THIRD_PARTY_LICENSES.md)。
 
 项目源码在 [HppDesk 仓库](https://github.com/xhaoh94/HppDesk) 按版本标签公开提供；修改版分发者需按 AGPL-3.0 保留许可、版权与修改声明，并向使用者提供对应源码。

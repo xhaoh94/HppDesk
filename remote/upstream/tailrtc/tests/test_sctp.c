@@ -345,12 +345,12 @@ static void test_abort_verification_tag(void)
                                  now_ms, &srv_vtag, NULL, 1);
         size_t plen = build_raw_sctp_pkt(pkt, sizeof(pkt), srv_vtag ^ 1u,
                                          abort_chunk, sizeof(abort_chunk));
-        CHECK(tailrtc_sctp_feed_packet(srv.sctp, pkt, plen, now_ms + 1u) == 0);
+        CHECK(tailrtc_sctp_feed_packet(srv.sctp, pkt, plen, now_ms + 1u) == -4);
         CHECK(tailrtc_sctp_is_established(srv.sctp) == 1);
         sctp_ep_destroy(&srv);
     }
 
-    /* RFC 4960 T=1 permits a zero verification tag for an ABORT. */
+    /* RFC 9260 T=1 requires the peer's verification tag, not zero. */
     {
         sctp_ep_t srv;
         sctp_ep_init(&srv, 0);
@@ -360,7 +360,11 @@ static void test_abort_verification_tag(void)
         abort_chunk[1] = 1u;
         size_t plen = build_raw_sctp_pkt(pkt, sizeof(pkt), 0u,
                                          abort_chunk, sizeof(abort_chunk));
-        CHECK(tailrtc_sctp_feed_packet(srv.sctp, pkt, plen, now_ms + 1u) == 0);
+        CHECK(tailrtc_sctp_feed_packet(srv.sctp, pkt, plen, now_ms + 1u) == -4);
+        CHECK(tailrtc_sctp_is_established(srv.sctp) == 1);
+        plen = build_raw_sctp_pkt(pkt, sizeof(pkt), 0x50607080u,
+                                  abort_chunk, sizeof(abort_chunk));
+        CHECK(tailrtc_sctp_feed_packet(srv.sctp, pkt, plen, now_ms + 2u) == 0);
         CHECK(tailrtc_sctp_is_established(srv.sctp) == 0);
         sctp_ep_destroy(&srv);
     }

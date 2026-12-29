@@ -418,22 +418,22 @@ int tailrtc_sctp_feed_packet(tailrtc_sctp_t *sctp, const uint8_t *pkt, size_t le
                 atomic_store_explicit(&sctp->dc_mouse_open_atomic, 0, memory_order_release);
             }
         } else if (ctype == SCTP_CHUNK_ABORT) {
-            /* RFC 4960 §8.5.1: an ABORT is accepted only with our current
-             * verification tag. The T-bit form is the exception for an
-             * association that has no usable tag and must carry tag zero. */
-            if (rx_vtag != sctp->local_vtag &&
-                !((cflags & 0x01u) != 0u && rx_vtag == 0u)) {
-                size_t padded_abort = ((size_t)clen + 3u) & ~3u;
-                if (padded_abort > len - off) {
-                    break;
-                }
-                off += padded_abort;
-                continue;
+            bool t_bit = (cflags & SCTP_ABORT_FLAG_T) != 0u;
+            bool vtag_ok = false;
+            if (sctp->state == SCTP_STATE_COOKIE_WAIT ||
+                sctp->state == SCTP_STATE_COOKIE_ECHOED ||
+                sctp->state == SCTP_STATE_ESTABLISHED) {
+                vtag_ok = t_bit ? (sctp->peer_vtag != 0u && rx_vtag == sctp->peer_vtag)
+                                : (rx_vtag == sctp->local_vtag);
+            }
+            if (!vtag_ok) {
+                return -4;
             }
             sctp->state = SCTP_STATE_CLOSED;
             sctp->t1_active = 0;
             sctp->t3_active = 0;
             sctp->flight_bytes = 0u;
+            sctp->sack_pending = 0;
             atomic_store_explicit(&sctp->established_atomic, 0, memory_order_release);
             atomic_store_explicit(&sctp->dc_open_atomic, 0, memory_order_release);
             atomic_store_explicit(&sctp->dc_mouse_open_atomic, 0, memory_order_release);
