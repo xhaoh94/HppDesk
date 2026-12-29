@@ -8,7 +8,7 @@ import (
 )
 
 // EmbeddedDesktopKernelVersion 是 Windows 桌面端随主程序内嵌的 EasyTier 内核版本。
-const EmbeddedDesktopKernelVersion = "v2.7.1-fastp2p-win"
+const EmbeddedDesktopKernelVersion = "v2.7.2-fastp2p-win"
 
 //go:embed embedded/windows_amd64/easytier-core.exe
 var embeddedDesktopCore []byte

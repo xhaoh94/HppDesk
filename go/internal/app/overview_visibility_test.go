@@ -70,11 +70,11 @@ func TestHiddenBadgeTracksPeers(t *testing.T) {
 func TestOverviewKernelDisplay(t *testing.T) {
 	a, tt := newTestApp(t)
 	defer tt.Close()
-	for _, version := range []string{"v2.7.1-fastp2p-win", "v2.7.1-fastp2p-linux", "v2.7.1-fastp2p"} {
+	for _, version := range []string{"v2.7.2-fastp2p-win", "v2.7.2-fastp2p-linux", "v2.7.2-fastp2p"} {
 		path := "kernels/" + version + "/bin/easytier-core"
 		a.CorePath.Set(path)
 		tt.Frame()
-		if countText(tt.Texts(), "v2.7.1-fastp2p") != 1 || core.KernelVersion(a.CorePath.Peek()) != version {
+		if countText(tt.Texts(), "v2.7.2-fastp2p") != 1 || core.KernelVersion(a.CorePath.Peek()) != version {
 			t.Fatalf("内核版本 %q 显示异常 %v", version, tt.Texts())
 		}
 	}

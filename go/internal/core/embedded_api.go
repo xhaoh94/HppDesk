@@ -1,7 +1,7 @@
 package core
 
 // EmbeddedAndroidKernelVersion 是随主包内嵌的 EasyTier 内核版本（fork 定制版）。
-const EmbeddedAndroidKernelVersion = "v2.7.1-fastp2p"
+const EmbeddedAndroidKernelVersion = "v2.7.2-fastp2p"
 
 // EnsureEmbeddedAndroidKernel 把内嵌内核解压到 kernels/<版本>/<abi>/ 下；
 // 通过旁路 .sha256 校验内容，避免内核改动后文件大小恰好相同时误复用旧文件。

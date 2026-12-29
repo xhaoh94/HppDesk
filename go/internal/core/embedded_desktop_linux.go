@@ -8,7 +8,7 @@ import (
 )
 
 // EmbeddedDesktopKernelVersion 是 Linux 桌面端随主程序内嵌的 EasyTier 内核版本。
-const EmbeddedDesktopKernelVersion = "v2.7.1-fastp2p-linux"
+const EmbeddedDesktopKernelVersion = "v2.7.2-fastp2p-linux"
 
 //go:embed embedded/linux-amd64/easytier-core
 var embeddedDesktopCore []byte
