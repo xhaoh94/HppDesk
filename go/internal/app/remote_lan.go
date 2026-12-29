@@ -126,7 +126,7 @@ func (a *App) ipCardHeader() {
 		})
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
 			ui.Text("IP 直连").Style(s.FontSize(15.5), s.FontWeight(s.Bold), s.TextColor(remoteInk))
-			ui.Text("组网或局域网 IPv4 地址").Style(s.FontSize(12), s.TextColor(remoteMuted), s.MaxLines(1))
+			ui.Text("局域网 IPv4 地址").Style(s.FontSize(12), s.TextColor(remoteMuted), s.MaxLines(1))
 		})
 	})
 }

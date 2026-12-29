@@ -384,7 +384,6 @@ func (a *App) profilesHeader(mobile, compact bool, inner float32) {
 				a.connectionPill()
 			}
 		})
-		ui.Text("保存多套组网方案，一键切换网络、节点与地址分配").Style(s.FontSize(12.5), s.TextColor(remoteMuted), s.MaxLines(1))
 	}
 	if !mobile && inner >= 560 {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12), s.Justify(s.SpaceBetween)).Children(func() {
@@ -1188,7 +1187,7 @@ func (a *App) editorForm(d *profileDraft, inner float64) {
 		}
 		ui.Show(d.useDHCP, func() {}, func() {
 			formField("虚拟 IPv4", "需与网络内其它节点同网段", func() {
-				inputSignal(d.ipv4, "例如 10.144.144.1/24")
+				inputSignal(d.ipv4, "例如 10.144.0.1/24")
 			})
 		})
 	})

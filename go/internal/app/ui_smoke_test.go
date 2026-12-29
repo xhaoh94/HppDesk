@@ -43,7 +43,7 @@ func TestUISmoke(t *testing.T) {
 	p2.Name = "公司"
 	p2.NetworkName = "office-net"
 	p2.UseDHCP = false
-	p2.IPv4 = "10.144.144.9/24"
+	p2.IPv4 = "10.144.0.9/24"
 	store.Profiles = []core.Profile{p1, p2}
 	store.Settings.LastProfileID = &p1.ID
 	_ = store.SaveProfiles()

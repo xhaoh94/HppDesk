@@ -83,7 +83,11 @@ func InstallCoreWithCap(sourceCore string) (string, error) {
 	}
 
 	// 参数通过位置参数传入，避免路径被 shell 解释。
+	// 启动脚本可能设置了 umask 077，pkexec 会继承；不重置 umask 时
+	// mkdir -p 会把 root 管理的版本目录建成 0700，普通用户无法进入，
+	// 后续 getcap 校验和内核执行都会 Permission denied。
 	script := `set -eu
+umask 022
 src="$1"
 dest="$2"
 if [ "$src" != "$dest" ]; then
@@ -92,7 +96,9 @@ if [ "$src" != "$dest" ]; then
   cp -a -- "$src"/. "$dest"/
 fi
 chown -R root:root "$dest"
-chmod 0755 "$dest"
+# 版本目录可能是历史安装遗留的 0700，必须显式放行普通用户进入
+chmod 0755 "$(dirname "$dest")" "$dest"
+chmod -R a+rX "$dest"
 chmod 0755 "$dest/easytier-core"
 if [ -f "$dest/easytier-cli" ]; then chmod 0755 "$dest/easytier-cli"; fi
 if ! command -v setcap >/dev/null 2>&1; then
@@ -110,6 +116,9 @@ setcap cap_net_admin+ep "$dest/easytier-core"
 		return "", fmt.Errorf("安装内核权限失败：%s", msg)
 	}
 	if !CoreHasNetAdmin(destCore) {
+		if _, statErr := os.Stat(destCore); statErr != nil {
+			return "", fmt.Errorf("安装完成，但当前用户无法访问内核文件：%v", statErr)
+		}
 		return "", fmt.Errorf("安装完成，但没有检测到 CAP_NET_ADMIN；请确认已安装 libcap")
 	}
 	return destCore, nil

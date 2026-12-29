@@ -132,7 +132,6 @@ func (a *App) remoteHeader(width float32, mobile bool) {
 					ui.Text("我的设备").Style(s.FontSize(22), s.FontWeight(s.Bold), s.TextColor(remoteInk), s.MaxLines(1))
 					a.connectionPill()
 				})
-				ui.Text("管理你的远程设备与组网信息").Style(s.FontSize(12.5), s.TextColor(remoteMuted), s.MaxLines(1))
 			})
 			a.remoteTools(true)
 		})
@@ -140,7 +139,6 @@ func (a *App) remoteHeader(width float32, mobile bool) {
 	}
 	title := func() {
 		ui.Text("我的设备").Style(s.FontSize(22), s.FontWeight(s.Bold), s.TextColor(remoteInk))
-		ui.Text("管理你的远程设备与组网信息").Style(s.FontSize(13), s.TextColor(remoteMuted))
 	}
 	if width < 380 {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {

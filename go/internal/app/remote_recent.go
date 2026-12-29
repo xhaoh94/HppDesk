@@ -53,7 +53,6 @@ func (a *App) recentPanel(width float32, mobile bool) {
 		ui.Column().Style(remotePanel, s.Padding(24), s.Gap(9), s.Align(s.Center)).Children(func() {
 			ui.Icon(iconClock).Style(s.FontSize(27), s.TextColor(remoteBlue))
 			ui.Text("暂无最近访问的设备").Style(s.FontSize(15), s.FontWeight(s.Semibold))
-			ui.Text("连接成功后，设备会出现在这里。").Style(metaStyle)
 			btn("查看组网设备", iconNetwork, btnOutlineStyle).OnClick(func() { r.deviceTab.Set(networkDevices) })
 		})
 	})
