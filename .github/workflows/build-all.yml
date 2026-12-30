@@ -323,7 +323,7 @@ jobs:
             local flag="$1" name="$2"
             local out
             out="$("$ffmpeg_bin" -hide_banner -h "$flag")"
-            grep -q " $name [" <<<"$out"
+            grep -Fq " $name [" <<<"$out"
           }
           check_ffmpeg encoder=libx265 libx265
           check_ffmpeg encoder=libaom-av1 libaom-av1
