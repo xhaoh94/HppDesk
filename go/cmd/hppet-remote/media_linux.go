@@ -70,7 +70,7 @@ func prepareMedia(c remote.Command) error {
 		return mediaError(C.HP_DISPLAY)
 	}
 	if c.Clipboard && c.Control && !supportsClipboard() {
-		return errors.New("当前桌面缺少 wlr-data-control，请关闭「允许复制文字和文件」")
+		return errors.New("当前桌面缺少 wlr-data-control，请关闭「同步剪贴板」")
 	}
 	if !activeDesktop() {
 		if !c.Unlock || !c.Control {

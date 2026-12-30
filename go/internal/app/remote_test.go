@@ -32,7 +32,7 @@ func TestRemotePage(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.Tab.Peek() != 2 || !tt.HasText("暂无可连接设备") || !tt.HasText("IP 直连") || !tt.HasText("最近访问") || !tt.HasText("组网内设备") || !tt.HasText("默认画质") || !tt.HasText("刷新设备") || tt.HasText("设置密码") || tt.HasExactText("直接连接") {
+	if a.Tab.Peek() != 2 || !tt.HasText("暂无可连接设备") || !tt.HasText("IP 直连") || !tt.HasText("最近访问") || !tt.HasText("组网内设备") || !tt.HasText("默认画质") || !tt.HasText("刷新设备") || tt.HasText("访问密码") || tt.HasExactText("直接连接") {
 		t.Fatal(tt.Texts())
 	}
 	saveShot(t, tt, "remote-empty")
@@ -194,14 +194,18 @@ func TestRemotePage(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.Tab.Peek() != remoteTab || !tt.HasText("允许远程访问") || !tt.HasText("设置密码") || tt.HasText("是否开启组网远程") || tt.HasExactText("组网远程") || tt.HasExactText("已关闭") || tt.HasText("局域网访问") || tt.HasText("书房工作站") || tt.HasText("Windows  ·  本机") {
+	if a.Tab.Peek() != remoteTab || !tt.HasText("允许远程访问") || !tt.HasText("访问密码") || tt.HasText("是否开启组网远程") || tt.HasExactText("组网远程") || tt.HasExactText("已关闭") || tt.HasText("局域网访问") || tt.HasText("书房工作站") || tt.HasText("Windows  ·  本机") {
 		t.Fatal(tt.Texts())
 	}
-	if peerBox(t, tt, "允许远程访问").Y >= peerBox(t, tt, "访问密码").Y {
-		t.Fatal("允许远程访问应为第一项设置")
+	allowBox, passwordBox := peerBox(t, tt, "允许远程访问"), peerBox(t, tt, "访问密码")
+	if math.Abs(float64(allowBox.Center().Y-passwordBox.Center().Y)) > 1 || passwordBox.X <= allowBox.X {
+		t.Fatal("访问密码应与允许远程访问合并为一行并位于其后", allowBox, passwordBox)
+	}
+	if !tt.HasText("同步剪贴板") || tt.HasText("允许复制文字和文件") || tt.HasText("已设置") || tt.HasText("未设置") {
+		t.Fatal(tt.Texts())
 	}
 	saveShot(t, tt, "remote-settings")
-	for _, label := range []string{"允许复制文字和文件", "共享时开启隐私屏", "断开后锁定本机"} {
+	for _, label := range []string{"同步剪贴板", "共享时开启隐私屏", "断开后锁定本机"} {
 		if err := tt.Click(label); err != nil {
 			t.Fatal(err)
 		}
@@ -239,6 +243,25 @@ func TestRemotePage(t *testing.T) {
 	a.resetPeerSession()
 	if a.remote.status.Peek().State != "" || len(a.remote.availability.Peek()) != 0 {
 		t.Fatal("stale state")
+	}
+}
+
+func TestRemoteAudioMuteDefaultEnabled(t *testing.T) {
+	a, tt := newTestApp(t)
+	defer tt.Close()
+	tt.Frame()
+	if !core.DefaultSettings().RemoteAudioMute || !a.Store.Settings.RemoteAudioMute {
+		t.Fatal("被控端静音应默认开启")
+	}
+	a.Tab.Set(remoteTab)
+	a.remote.deviceTab.Set(localAccess)
+	tt.Frame()
+	if err := tt.Click("被控端静音"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.Store.Settings.RemoteAudioMute || core.LoadStore(a.Store.Dir).Settings.RemoteAudioMute {
+		t.Fatal("关闭被控端静音后未保存")
 	}
 }
 
@@ -866,7 +889,7 @@ func TestUnattendedSettings(t *testing.T) {
 	a.Tab.Set(remoteTab)
 	a.remote.deviceTab.Set(localAccess)
 	tt.Frame()
-	if err := tt.Click("设置密码"); err != nil {
+	if err := tt.Click("访问密码"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -898,7 +921,7 @@ func TestUnattendedSettings(t *testing.T) {
 		tt.Frame()
 	}
 	tt.Frame()
-	if r.secret.Peek() != "" || tt.HasText("再次输入密码") || !tt.HasText("已设置") {
+	if r.secret.Peek() != "" || tt.HasText("再次输入密码") || tt.HasText("已设置") || !tt.HasText("访问密码") {
 		t.Fatal("password not cleared or not saved")
 	}
 	if !r.passwordSet.Peek() || r.resume.Peek() != nil {

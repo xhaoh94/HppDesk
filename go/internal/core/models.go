@@ -141,7 +141,7 @@ type Settings struct {
 	// RemoteAudio 允许被控端在远程会话中传输系统声音。
 	RemoteAudio bool `json:"remoteAudio,omitempty"`
 	// RemoteAudioMute 在传输声音期间静音被控端本机播放。
-	RemoteAudioMute bool `json:"remoteAudioMute,omitempty"`
+	RemoteAudioMute bool `json:"remoteAudioMute"`
 	// RemoteKeepAwake 让被控端在远程服务运行期间阻止系统空闲睡眠。
 	RemoteKeepAwake bool `json:"remoteKeepAwake,omitempty"`
 	// PeerOrder 是用户拖拽后的节点顺序（peer id / hostname）。
@@ -153,6 +153,7 @@ func DefaultSettings() Settings {
 	return Settings{
 		VPNFollowAppExit: true,
 		RemoteFiles:      true,
+		RemoteAudioMute:  true,
 		AutoStart:        false,
 		AutoConnect:      false,
 		SilentStart:      true,

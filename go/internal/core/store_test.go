@@ -100,4 +100,26 @@ func TestRemoteFPSMigration(t *testing.T) {
 	}
 }
 
+func TestDefaultRemoteAudioMute(t *testing.T) {
+	dir := t.TempDir()
+	st := LoadStore(dir)
+	if !st.Settings.RemoteAudioMute {
+		t.Fatal("默认应开启被控端静音")
+	}
+	st.Settings.RemoteAudioMute = false
+	if err := st.SaveSettings(); err != nil {
+		t.Fatal(err)
+	}
+	if LoadStore(dir).Settings.RemoteAudioMute {
+		t.Fatal("关闭被控端静音后应保持关闭")
+	}
+	legacyDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(legacyDir, "settings.json"), []byte(`{"remoteFiles":true}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !LoadStore(legacyDir).Settings.RemoteAudioMute {
+		t.Fatal("旧设置未包含该字段时应使用开启默认值")
+	}
+}
+
 func stringPtr(s string) *string { return &s }

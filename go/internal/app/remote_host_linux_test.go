@@ -16,7 +16,7 @@ func TestLinuxRemoteViewer(t *testing.T) {
 	a.Running.Set(true)
 	a.Tab.Set(remoteTab)
 	tt.Frame()
-	if !tt.HasText("我的设备") || tt.HasExactText("远程设置") || tt.HasExactText("设置密码") {
+	if !tt.HasText("我的设备") || tt.HasExactText("远程设置") || tt.HasExactText("访问密码") {
 		t.Fatal(tt.Texts())
 	}
 	if !tt.HasText("IP 直连") || !tt.HasText("最近访问") || !tt.HasText("组网内设备") || !remote.CanView || a.remote.deviceTab.Peek() != networkDevices {
@@ -38,10 +38,10 @@ func TestLinuxRemoteViewer(t *testing.T) {
 	if a.remote.worker != nil || a.Store.Settings.RemoteListen != nil {
 		t.Fatal("unexpected access grant")
 	}
-	if !tt.HasText("允许远程访问") || !tt.HasText("远程访问") || !tt.HasExactText("设置密码") || tt.HasText("复制地址") || tt.HasText("Linux  ·  本机") {
+	if !tt.HasText("允许远程访问") || !tt.HasText("远程访问") || !tt.HasExactText("访问密码") || tt.HasText("复制地址") || tt.HasText("Linux  ·  本机") {
 		t.Fatal("未开启时应展示本机和权限，隐藏访问地址", tt.Texts())
 	}
-	if err := tt.Click("设置密码"); err != nil {
+	if err := tt.Click("访问密码"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -92,7 +92,7 @@ func TestLinuxRemoteHostCard(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("组网地址") || !tt.HasText("复制地址") || !tt.HasText(r.local) || tt.HasText("是否开启组网远程") || tt.HasExactText("组网远程") || tt.HasExactText("已关闭") || !tt.HasText("复制文字和文件") {
+	if !tt.HasText("组网地址") || !tt.HasText("复制地址") || !tt.HasText(r.local) || tt.HasText("是否开启组网远程") || tt.HasExactText("组网远程") || tt.HasExactText("已关闭") || !tt.HasText("同步剪贴板") {
 		t.Fatal("未显示组网访问卡片", tt.Texts())
 	}
 	saveShot(t, tt, "linux-host-card")

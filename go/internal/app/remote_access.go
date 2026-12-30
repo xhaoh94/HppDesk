@@ -171,43 +171,15 @@ func (a *App) saveRemotePassword() {
 }
 
 // 密码输入单独订阅编辑状态，节点刷新不应夺走焦点或重置光标。
-func (a *App) remotePasswordRow() {
+func (a *App) remotePasswordEditor() {
 	r := a.remote
-	if a.isAndroid() {
-		remoteUnsupportedRow(iconLock, "访问密码")
+	if a.isAndroid() || !r.editing.Get() {
 		return
 	}
 	busy := r.saving.Get()
 	locked := r.resume.Get() != nil || r.status.Get().State != ""
-	if !r.editing.Get() {
-		set := r.passwordSet.Get()
-		label, button := "未设置", "设置密码"
-		if set {
-			label, button = "已设置", "修改密码"
-		}
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.Padding(8, 0), s.Wrap(true)).Children(func() {
-			ui.Icon(iconLock).Style(s.FontSize(15), s.TextColor(s.Palette.TextMuted))
-			ui.Text("访问密码").Style(s.FontSize(13))
-			ui.Text(label).Style(metaStyle)
-			ui.Spacer()
-			if !locked {
-				if set {
-					btn("清除", nil, s.Of(btnGhostStyle, btnSmallStyle)).OnClick(func() { a.storeCredential(nil) })
-				}
-				btn(button, nil, s.Of(btnOutlineStyle, btnSmallStyle)).Disabled(busy).OnClick(func() { r.editing.Set(true) })
-			}
-		})
-		return
-	}
 	show := ui.NewSignal(false)
-	ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.Padding(8, 0)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
-			ui.Icon(iconLock).Style(s.FontSize(15), s.TextColor(s.Palette.TextMuted))
-			ui.Text("访问密码").Style(s.FontSize(13))
-			ui.Spacer()
-			btn("取消", nil, s.Of(btnGhostStyle, btnSmallStyle)).Disabled(busy).OnClick(r.cancelEdit)
-			btn("保存密码", nil, s.Of(btnPrimaryStyle, btnSmallStyle)).Disabled(busy).OnClick(a.saveRemotePassword)
-		})
+	ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.Padding(4, 0, 8, 0)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
 			ui.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 				field := inputSignal(r.secret, "至少 6 个字符，可含字母、数字或符号")
@@ -224,6 +196,14 @@ func (a *App) remotePasswordRow() {
 				}
 				iconBtn(ic, tip, s.Of(btnGhostStyle, btnIconOnly), func() { show.Set(!show.Peek()) }).Disabled(busy)
 			})
+		})
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+			if r.passwordSet.Peek() && !locked {
+				btn("清除", nil, s.Of(btnGhostStyle, btnSmallStyle)).Disabled(busy).OnClick(func() { a.storeCredential(nil) })
+			}
+			ui.Spacer()
+			btn("取消", nil, s.Of(btnGhostStyle, btnSmallStyle)).Disabled(busy).OnClick(r.cancelEdit)
+			btn("保存密码", nil, s.Of(btnPrimaryStyle, btnSmallStyle)).Disabled(busy).OnClick(a.saveRemotePassword)
 		})
 	})
 }
@@ -308,15 +288,19 @@ func (a *App) remoteSettings() {
 				remoteUnsupportedRow(iconPower, "允许远程访问")
 				return
 			}
-			// 允许远程访问开关位于设置项第一位；开启后默认全 IP 可访问。
+			// 允许远程访问位于设置项第一位；访问密码合并为同一行的次要操作。
 			scope := r.resume.Get()
 			busy := r.editing.Get() || r.saving.Get() || len(r.views.Get()) > 0 && scope == nil
-			settingRow(iconPower, "允许远程访问", func() {
+			locked := scope != nil || r.status.Get().State != ""
+			ui.Row().Style(s.Width(s.Fill), s.Padding(8, 0), s.Gap(10), s.Align(s.Center)).Children(func() {
+				ui.Icon(iconPower).Style(s.FontSize(15), s.TextColor(s.Palette.TextMuted))
+				ui.Text("允许远程访问").Style(s.FontSize(13))
+				btn("访问密码", nil, s.Of(btnGhostStyle, s.Height(24), s.Padding(0, 6), metaStyle)).Disabled(busy || locked).Tooltip("设置或修改访问密码").OnClick(func() { r.editing.Set(true) })
+				ui.Spacer()
 				a.accessSwitch(busy)
 			})
 		})
-		divider()
-		ui.Dynamic(a.remotePasswordRow)
+		ui.Dynamic(a.remotePasswordEditor)
 		divider()
 		if a.isAndroid() {
 			remoteUnsupportedRow(iconInput, "允许键鼠控制")
@@ -327,7 +311,7 @@ func (a *App) remoteSettings() {
 				})
 			})
 		}
-		a.remoteOption("允许复制文字和文件", r.clipboard, &a.Store.Settings.RemoteClipboard, true, false)
+		a.remoteOption("同步剪贴板", r.clipboard, &a.Store.Settings.RemoteClipboard, true, false)
 		a.remoteOption("允许文件传输", r.files, &a.Store.Settings.RemoteFiles, false, false)
 		a.remoteOption("传输声音", r.audio, &a.Store.Settings.RemoteAudio, false, !remote.AudioHostSupported())
 		a.remoteOption("被控端静音", r.audioMute, &a.Store.Settings.RemoteAudioMute, false, !remote.AudioHostSupported())
