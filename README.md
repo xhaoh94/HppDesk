@@ -220,9 +220,9 @@ gh workflow run build-all.yml --ref main \
 
 - 版本号读取自 `go/mygo.json`，输入的 `version` 用于校验一致
 - Windows：`hppet-setup-<版本>-amd64.exe` 及其 `.sig`
-- Linux：`hppet-linux-x86_64.AppImage` 及其 `.sig`，另附 `hppet-<版本>-linux-amd64.tar.gz`、`install.sh`、`PKGBUILD` 与图标。Linux 包同时包含 `hppet-remote` 远程组件，AppImage 还携带 `libx264.so` 与独立目录的 `ffmpeg`，无需额外安装编解码工具
+- Linux：完整版 `hppet-linux-x86_64.AppImage` 与系统依赖版 `hppet-linux-x86_64-lite.AppImage`（均含 `.sig`），另附 `hppet-<版本>-linux-amd64.tar.gz`、`install.sh`、`PKGBUILD` 与图标。Linux 包同时包含 `hppet-remote` 远程组件；完整版 AppImage 内置 `libx264.so` 与独立目录的最小 `ffmpeg`，lite 版不内置编解码依赖，与 tar.gz 一样使用系统的 `x264` 和 `ffmpeg`
 - Android：`hppet-android-arm64-release.apk`、`hppet-android-x86_64-release.apk`
-- 各平台 job 先创建草稿 Release；`summary` job 生成 `latest.json`（含 `windows-x86_64` 与 `linux-x86_64`）与 `SHA256SUMS.txt`，在 `draft=false` 时正式发布并同步 `updates/latest.json`
+- 各平台 job 先创建草稿 Release；`summary` job 生成 `latest.json`（含 `windows-x86_64`、`linux-x86_64` 与 `linux-x86_64-lite`）与 `SHA256SUMS.txt`，在 `draft=false` 时正式发布并同步 `updates/latest.json`
 
 需要在 GitHub Secrets 中配置 `ANDROID_KEYSTORE_BASE64`、`ANDROID_STORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`、`TAURI_SIGNING_PRIVATE_KEY`、`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。`draft=true` 时只创建草稿，确认后手动 `gh release edit app-v<版本> --draft=false --latest` 并同步 `updates/latest.json`。
 
@@ -230,7 +230,7 @@ Windows 安装包由 MyGo 调用 NSIS 生成，输出在 `go/dist/windows-amd64/
 
 发布前可在 Windows、PowerShell 7 和 NSIS 3.13 环境下，从仓库根目录运行 `pwsh -File go/build/windows/test-installer.ps1`。脚本从项目锁定的 MyGo 版本生成安装模板，用临时程序、目录和独立的 HKCU 测试项验证升级与卸载，无需修改已安装的 hppet 或系统自启任务。
 
-Linux AppImage 被控端需要 Wayland 合成器支持 `zwlr-screencopy_manager_v1`、`zwlr_virtual_pointer_manager_v1` 与 `zwp_virtual_keyboard_manager_v1`（不支持 X11 和仅提供桌面门户的环境），并依赖系统的 `libwayland-client`。AppImage 已内置 `libx264.so` 和私有目录的 `ffmpeg`，默认 H.264、可选 H.265 / AV1 编码以及 Linux 控制端解码均无需另装编码工具；通过 tar.gz 或 PKGBUILD 安装时需要系统安装 `x264`（或 `openh264`）及 `ffmpeg`。普通物理机可直接使用已有物理屏幕，新增虚拟屏幕仍仅支持 VMware vmwgfx 环境。
+Linux AppImage 被控端需要 Wayland 合成器支持 `zwlr_screencopy_manager_v1`、`zwlr_virtual_pointer_manager_v1` 与 `zwp_virtual_keyboard_manager_v1`（不支持 X11 和仅提供桌面门户的环境），并依赖系统的 `libwayland-client`。完整版 AppImage 已内置 `libx264.so` 和私有目录的 `ffmpeg`，默认 H.264、可选 H.265 / AV1 编码以及 Linux 控制端解码均无需另装编码工具；lite 版 AppImage、tar.gz 或 PKGBUILD 安装时需要系统安装 `x264`（或 `openh264`）及 `ffmpeg`。普通物理机可直接使用已有物理屏幕，新增虚拟屏幕仍仅支持 VMware vmwgfx 环境。
 
 
 ## 应用更新
@@ -248,7 +248,14 @@ Linux AppImage 被控端需要 Wayland 合成器支持 `zwlr-screencopy_manager_
 清单包含当前平台的下载地址与 minisign 签名，下载后先校验签名再安装：
 Windows 运行安装包（`/P /UPDATE /R`，安装完成后自动重启），Linux 直接替换当前 AppImage。
 
-发布 0.3 时，`latest.json` 中的 `platforms.windows-x86_64` 指向该次构建的 **NSIS 安装包**（例如 `hppet-setup-0.3.0-amd64.exe`），`platforms.linux-x86_64` 指向 **AppImage**（`hppet-linux-x86_64.AppImage`），并分别填写对应安装包的 minisign 签名。0.2 的更新器可以直接调用 Windows 安装包。
+Linux 有两种 AppImage，各自使用独立更新通道，避免互相覆盖：
+
+- 完整版 `hppet-linux-x86_64.AppImage`：读取 `platforms.linux-x86_64`，更新后仍为内置 `libx264`/最小 `ffmpeg` 的完整版
+- 系统依赖版 `hppet-linux-x86_64-lite.AppImage`：AppRun 注入 `HPPET_APPIMAGE_FLAVOR=lite`，读取 `platforms.linux-x86_64-lite`，更新时下载 `hppet-linux-x86_64-lite.AppImage`，仍使用系统 `x264`/`ffmpeg`；应用内更新会直接替换当前 lite AppImage
+
+通过 tar.gz 或 PKGBUILD 安装的程序不是 AppImage，没有 `APPIMAGE` 环境变量，无法使用应用内更新，需要手动下载新 tar.gz 覆盖安装；如需后续走应用内更新，请改用 AppImage（无内置编解码依赖时选择 lite 版）。
+
+发布 0.3 时，`latest.json` 中的 `platforms.windows-x86_64` 指向该次构建的 **NSIS 安装包**（例如 `hppet-setup-0.3.0-amd64.exe`），`platforms.linux-x86_64` 指向 **完整版 AppImage**（`hppet-linux-x86_64.AppImage`），`platforms.linux-x86_64-lite` 指向 **系统依赖版 AppImage**（`hppet-linux-x86_64-lite.AppImage`），并分别填写对应安装包的 minisign 签名。0.2 的更新器可以直接调用 Windows 安装包。
 
 - 安装器优先沿用 0.2 卸载项 `hppet` 记录的原目录，包括自定义路径。升级后仅保留 `com.hplusplus.hppdesk` 卸载项，后续更新继续使用该目录。
 - 两个版本已分别登记时，合并到 0.2 目录并清理另一目录的程序文件。保留用户其他文件和 `%APPDATA%\com.hplusplus.hppdesk` 下的配置。

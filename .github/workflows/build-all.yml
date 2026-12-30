@@ -332,6 +332,41 @@ jobs:
           check_ffmpeg decoder=libdav1d libdav1d
           test -f "$RUNNER_TEMP/appimage-check/squashfs-root/hppet.desktop"
 
+          # 系统依赖版（lite）AppImage：不内置 libx264 与 ffmpeg，与 tar.gz 一样
+          # 使用系统依赖；AppRun 注入独立更新通道标记，避免被更新成完整版。
+          lite_dir="$PWD/build-appimage-lite/AppDir"
+          rm -rf "$PWD/build-appimage-lite"
+          mkdir -p "$lite_dir/usr/bin" "$lite_dir/usr/share/icons/hicolor/256x256/apps" "$lite_dir/usr/share/applications"
+          cp "$dir/hppet" "$lite_dir/usr/bin/hppet"
+          cp "$dir/hppet-remote" "$lite_dir/usr/bin/hppet-remote"
+          cp "$dir/hppet-256x256.png" "$lite_dir/hppet.png"
+          cp "$dir/hppet-256x256.png" "$lite_dir/usr/share/icons/hicolor/256x256/apps/hppet.png"
+          cp "$dir/hppet.desktop" "$lite_dir/hppet.desktop"
+          cp "$dir/hppet.desktop" "$lite_dir/usr/share/applications/hppet.desktop"
+          ln -s hppet.png "$lite_dir/.DirIcon"
+          cat > "$lite_dir/AppRun" <<'EOF'
+          #!/bin/sh
+          HERE="$(dirname "$(readlink -f "$0")")"
+          export PATH="$HERE/usr/bin:$PATH"
+          export HPPET_APPIMAGE_FLAVOR=lite
+          exec "$HERE/usr/bin/hppet" "$@"
+          EOF
+          chmod +x "$lite_dir/AppRun" "$lite_dir/usr/bin/hppet" "$lite_dir/usr/bin/hppet-remote"
+          APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 ./appimagetool "$lite_dir" "release-assets/hppet-linux-x86_64-lite.AppImage"
+
+          # 解包核对 lite 包不含内置编解码依赖，并带有独立更新通道标记。
+          mkdir -p "$RUNNER_TEMP/appimage-lite-check"
+          (cd "$RUNNER_TEMP/appimage-lite-check" && rm -rf squashfs-root && "$GITHUB_WORKSPACE/release-assets/hppet-linux-x86_64-lite.AppImage" --appimage-extract >/dev/null)
+          lite_root="$RUNNER_TEMP/appimage-lite-check/squashfs-root"
+          test -x "$lite_root/AppRun"
+          test -x "$lite_root/usr/bin/hppet"
+          test -x "$lite_root/usr/bin/hppet-remote"
+          grep -Fq "HPPET_APPIMAGE_FLAVOR=lite" "$lite_root/AppRun"
+          test -f "$lite_root/hppet.desktop"
+          test ! -e "$lite_root/usr/bin/ffmpeg"
+          test ! -e "$lite_root/usr/lib"
+          test ! -e "$lite_root/usr/libexec/hppet"
+
       - name: Sign AppImage
         if: ${{ inputs.signed }}
         env:
@@ -346,6 +381,8 @@ jobs:
           npm install -g @tauri-apps/cli@^2
           tauri signer sign -k "$TAURI_SIGNING_PRIVATE_KEY" -p "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" release-assets/hppet-linux-x86_64.AppImage
           test -s release-assets/hppet-linux-x86_64.AppImage.sig
+          tauri signer sign -k "$TAURI_SIGNING_PRIVATE_KEY" -p "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" release-assets/hppet-linux-x86_64-lite.AppImage
+          test -s release-assets/hppet-linux-x86_64-lite.AppImage.sig
 
       - name: List Linux assets
         run: |
@@ -594,7 +631,7 @@ jobs:
           set -euo pipefail
           TAG="app-v${VERSION}"
           mkdir -p sigs
-          gh release download "$TAG" -p "hppet-setup-${VERSION}-amd64.exe.sig" -p "hppet-linux-x86_64.AppImage.sig" -D sigs
+          gh release download "$TAG" -p "hppet-setup-${VERSION}-amd64.exe.sig" -p "hppet-linux-x86_64.AppImage.sig" -p "hppet-linux-x86_64-lite.AppImage.sig" -D sigs
           node - <<'NODE'
           const fs = require("fs");
           const version = process.env.VERSION;
@@ -614,6 +651,12 @@ jobs:
                   .readFileSync("sigs/hppet-linux-x86_64.AppImage.sig", "utf8")
                   .trim(),
                 url: `https://github.com/xhaoh94/HppDesk/releases/download/app-v${version}/hppet-linux-x86_64.AppImage`,
+              },
+              "linux-x86_64-lite": {
+                signature: fs
+                  .readFileSync("sigs/hppet-linux-x86_64-lite.AppImage.sig", "utf8")
+                  .trim(),
+                url: `https://github.com/xhaoh94/HppDesk/releases/download/app-v${version}/hppet-linux-x86_64-lite.AppImage`,
               },
             },
           };
@@ -660,7 +703,7 @@ jobs:
           ## 构建完成
 
           - Windows x64：NSIS 安装包 `hppet-setup-<version>-amd64.exe`（含 minisign `.sig`）
-          - Linux x64：AppImage `hppet-linux-x86_64.AppImage`（含 minisign `.sig`），另附 tar.gz + `install.sh` + `PKGBUILD`（附图标）
+          - Linux x64：完整版 AppImage `hppet-linux-x86_64.AppImage`（内置 `libx264` 与最小 `ffmpeg`）与系统依赖版 `hppet-linux-x86_64-lite.AppImage`（均含 minisign `.sig`，lite 走 `linux-x86_64-lite` 更新通道），另附 tar.gz + `install.sh` + `PKGBUILD`（附图标）
           - Android：arm64-v8a + x86_64 APK
 
           勾选 release 时，产物已直接上传到 GitHub Release，并生成 `latest.json`

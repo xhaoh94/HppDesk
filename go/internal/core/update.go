@@ -41,14 +41,35 @@ type AppUpdate struct {
 	Signature   string `json:"signature"`
 }
 
+// 系统依赖版（lite）AppImage 由 AppRun 注入该环境变量；它使用独立的更新
+// 清单条目，避免更新后变成内置 ffmpeg/libx264 的完整版。
+const (
+	appImageFlavorEnv  = "HPPET_APPIMAGE_FLAVOR"
+	appImageFlavorLite = "lite"
+)
+
+func appImageFlavor() string {
+	if runtime.GOOS != "linux" {
+		return ""
+	}
+	return strings.TrimSpace(os.Getenv(appImageFlavorEnv))
+}
+
 func desktopPlatformKey() (string, error) {
-	switch runtime.GOOS + "/" + runtime.GOARCH {
+	return desktopPlatformKeyFor(runtime.GOOS, runtime.GOARCH, appImageFlavor())
+}
+
+func desktopPlatformKeyFor(goos, goarch, flavor string) (string, error) {
+	switch goos + "/" + goarch {
 	case "windows/amd64":
 		return "windows-x86_64", nil
 	case "linux/amd64":
+		if flavor == appImageFlavorLite {
+			return "linux-x86_64-lite", nil
+		}
 		return "linux-x86_64", nil
 	default:
-		return "", fmt.Errorf("当前平台（%s-%s）暂不支持自动更新", runtime.GOOS, runtime.GOARCH)
+		return "", fmt.Errorf("当前平台（%s-%s）暂不支持自动更新", goos, goarch)
 	}
 }
 
@@ -163,8 +184,15 @@ func CheckUpdate(currentVersion string) (*AppUpdate, error) {
 
 // DesktopPackageName 是更新安装包文件名。
 func DesktopPackageName(version string) string {
-	if runtime.GOOS == "windows" {
+	return desktopPackageNameFor(runtime.GOOS, version, appImageFlavor())
+}
+
+func desktopPackageNameFor(goos, version, flavor string) string {
+	if goos == "windows" {
 		return fmt.Sprintf("hppet-%s-setup.exe", version)
+	}
+	if goos == "linux" && flavor == appImageFlavorLite {
+		return fmt.Sprintf("hppet-%s-linux-x86_64-lite.AppImage", version)
 	}
 	return fmt.Sprintf("hppet-%s.AppImage", version)
 }
