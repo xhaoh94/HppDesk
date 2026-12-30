@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
@@ -162,7 +163,13 @@ func copyProtectedFile(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	if err = windows.MoveFileEx(tmpPtr, dstPtr, windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH); err != nil {
+	for i := 0; i < 20; i++ {
+		if err = windows.MoveFileEx(tmpPtr, dstPtr, windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH); err == nil {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if err != nil {
 		return fmt.Errorf("写入组网内核助手失败：%w", err)
 	}
 	cleanup = false
@@ -261,6 +268,9 @@ func installCoreHelper() error {
 		return err
 	}
 	dir := filepath.Dir(target)
+	// 结束可能仍在运行的旧助手，其 Job Object 会同步终止旧内核，避免文件被占用。
+	_, _ = taskCommand("/End", "/TN", CoreHelperTaskName)
+	time.Sleep(200 * time.Millisecond)
 	// 升级时清空旧内核目录，避免继承自旧版本或预先存在目录的文件权限继续生效。
 	if err = os.RemoveAll(filepath.Join(dir, "kernels")); err != nil {
 		return fmt.Errorf("清理旧组网内核失败：%w", err)
