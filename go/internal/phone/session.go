@@ -20,6 +20,7 @@ import (
 	"github.com/egoist/mygo/native"
 
 	"hppet/internal/remote"
+	remoteaudio "hppet/internal/remote/audio"
 	"hppet/internal/remote/pipe"
 	"hppet/modules/androidbridge"
 )
@@ -258,7 +259,8 @@ func (s *Session) runCodec(parent context.Context, path string, cfg *tls.Config,
 	}
 	write := func(m remote.Message) error { return writeMessage(conn, m) }
 	showCursor := false
-	if err = write(remote.Message{Type: "offer", SDP: string(offer.Data), Quality: s.Quality, Privacy: s.Privacy, LockAfter: s.LockAfter, ShowCursor: &showCursor}); err != nil {
+	wantAudio := true
+	if err = write(remote.Message{Type: "offer", SDP: string(offer.Data), Quality: s.Quality, Privacy: s.Privacy, LockAfter: s.LockAfter, ShowCursor: &showCursor, Audio: &wantAudio}); err != nil {
 		return err
 	}
 	answer, err := reader.Next()
@@ -289,7 +291,8 @@ func (s *Session) runCodec(parent context.Context, path string, cfg *tls.Config,
 			}
 		}
 	}()
-	return s.play(ctx, packets, in, write, messages, answer.Control)
+	withAudio := answer.AudioSupported && answer.Audio != nil && *answer.Audio
+	return s.play(ctx, packets, in, write, messages, answer.Control, withAudio)
 }
 
 func writeMessage(conn *tls.Conn, m remote.Message) error {
@@ -365,9 +368,29 @@ func readPackets(ctx context.Context, r io.Reader) <-chan pipe.Packet {
 	return out
 }
 
-func (s *Session) play(ctx context.Context, packets <-chan pipe.Packet, in io.Writer, write func(remote.Message) error, messages <-chan remote.Message, control bool) error {
+func (s *Session) play(ctx context.Context, packets <-chan pipe.Packet, in io.Writer, write func(remote.Message) error, messages <-chan remote.Message, control, withAudio bool) error {
 	transfer := remote.ClipClient{TextOnly: !s.AllowFiles}
 	defer transfer.Close()
+	var audioPackets chan []byte
+	if withAudio {
+		if player, err := s.Platform.OpenAudio(remoteaudio.SampleRate, remoteaudio.Channels); err == nil && player != nil {
+			audioPackets = make(chan []byte, 32)
+			audioDone := make(chan struct{})
+			go func() {
+				defer close(audioDone)
+				for pcm := range audioPackets {
+					if err := player.Write(pcm); err != nil {
+						return
+					}
+				}
+			}()
+			defer func() {
+				close(audioPackets)
+				_ = player.Close()
+				<-audioDone
+			}()
+		}
+	}
 	q := s.Quality
 	decoder, err := s.Platform.OpenVideo(q.Width, q.Height, q.FPS, int(q.Codec))
 	if err != nil {
@@ -696,6 +719,26 @@ func (s *Session) play(ctx context.Context, packets <-chan pipe.Packet, in io.Wr
 				return errors.New("媒体接收进程已断开")
 			}
 			switch p.Kind {
+			case pipe.Audio:
+				if audioPackets != nil {
+					pcm, err := remoteaudio.Decode(p.Data)
+					if err == nil {
+						data := remoteaudio.PCM16Bytes(pcm)
+						select {
+						case audioPackets <- data:
+						default:
+							select {
+							case <-audioPackets:
+							default:
+							}
+							select {
+							case audioPackets <- data:
+							default:
+							}
+						}
+					}
+				}
+				continue
 			case pipe.Cursor:
 				if len(p.Data) >= 2 {
 					switch p.Data[0] {

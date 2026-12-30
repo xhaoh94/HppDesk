@@ -12,15 +12,20 @@ package main
 #include <tailrtc.h>
 extern void viewerPacket(uintptr_t, uint8_t *, size_t, int);
 extern void viewerDisconnected(uintptr_t);
+extern void viewerData(uintptr_t, uint8_t *, size_t);
 static void frame(void *user, const uint8_t *p, size_t n, uint32_t ts, int key) {
     viewerPacket((uintptr_t)user, (uint8_t *)p, n, key);
+}
+static void data(void *user, const uint8_t *p, size_t n) {
+    viewerData((uintptr_t)user, (uint8_t *)p, n);
 }
 static void stopped(void *user) { viewerDisconnected((uintptr_t)user); }
 static tailrtc_t *receiver(char *local, char *peer, int codec, uintptr_t handle) {
     tailrtc_config_t cfg = {
         .bind_ipv4 = local, .peer_ipv4 = peer, .mtu = 1200,
         .video_codec = (tailrtc_video_codec_t)codec,
-        .user_data = (void *)handle, .on_video = frame, .on_disconnected = stopped
+        .user_data = (void *)handle, .on_video = frame, .on_disconnected = stopped,
+        .on_datachannel_message = data
     };
     return tailrtc_create(&cfg);
 }
@@ -113,17 +118,19 @@ type media struct {
 	ptr    *C.hp_host
 	screen uint32
 	rx     *receiver
+	audio  *linuxAudioCapture
 	extraVideo
 }
 
 // TailRTC 的单个 I/O 线程负责入队。队列满时丢弃损坏的预测链，等待新关键帧。
 type receiver struct {
-	rtc     *C.tailrtc_t
-	handle  cgo.Handle
-	frames  chan videoUnit
-	failed  atomic.Bool
-	refresh atomic.Bool
-	drop    bool
+	rtc      *C.tailrtc_t
+	handle   cgo.Handle
+	frames   chan videoUnit
+	messages chan []byte
+	failed   atomic.Bool
+	refresh  atomic.Bool
+	drop     bool
 }
 
 //export viewerDisconnected
@@ -189,7 +196,7 @@ func openMediaWithCursor(local, peer string, view, control bool, codec remote.Co
 	defer C.free(unsafe.Pointer(a))
 	defer C.free(unsafe.Pointer(b))
 	if view {
-		rx := &receiver{frames: make(chan videoUnit, 5), drop: true}
+		rx := &receiver{frames: make(chan videoUnit, 5), messages: make(chan []byte, 32), drop: true}
 		rx.handle = cgo.NewHandle(rx)
 		rx.rtc = C.receiver(a, b, C.int(codec), C.uintptr_t(rx.handle))
 		if rx.rtc == nil {
@@ -206,6 +213,7 @@ func openMediaWithCursor(local, peer string, view, control bool, codec remote.Co
 }
 
 func (m *media) close() {
+	m.stopAudio()
 	if m.rx != nil {
 		C.tailrtc_destroy(m.rx.rtc) // 等待 I/O 回调退出后才能释放句柄
 		m.rx.handle.Delete()

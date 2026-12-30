@@ -8,7 +8,7 @@ import (
 func TestFraming(t *testing.T) {
 	var b bytes.Buffer
 	data := []byte{0, 1, 10, 13, 255}
-	for _, kind := range []byte{Offer, Answer, KeyFrame, DeltaFrame, Input, Stats} {
+	for _, kind := range []byte{Offer, Answer, KeyFrame, DeltaFrame, Input, Stats, Cursor, Audio} {
 		if err := Write(&b, kind, data); err != nil {
 			t.Fatal(err)
 		}

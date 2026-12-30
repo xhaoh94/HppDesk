@@ -25,6 +25,14 @@ typedef struct {
     int (*capture)(void *,hp_picture *,unsigned char *,int);
     int (*encoded)(void *,unsigned char *,int,int *);
     int (*publish)(void *,const unsigned char *,int,int,uint32_t);
+    int (*audio_start)(void *, int mute);
+    void (*audio_stop)(void *);
+    int (*audio_read)(void *, int16_t *pcm, int max_samples);
+    int (*audio_play_start)(void *, int sample_rate, int channels);
+    int (*audio_play_write)(void *, const int16_t *pcm, int samples);
+    void (*audio_play_stop)(void *);
+    int (*read_message)(void *, unsigned char *data, int cap);
+    int (*send_data)(void *, const unsigned char *data, int len);
 } hp_api;
 #ifdef __cplusplus
 }

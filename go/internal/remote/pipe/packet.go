@@ -17,6 +17,7 @@ const (
 	Stats
 	Refresh
 	Cursor
+	Audio
 )
 
 type Packet struct {
@@ -44,6 +45,8 @@ func valid(kind byte, size int) bool {
 		return size == 1
 	case Cursor:
 		return size >= 2 && size <= 257
+	case Audio:
+		return size >= 2 && size <= 4096
 	}
 	return false
 }

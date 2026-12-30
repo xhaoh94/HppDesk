@@ -137,9 +137,12 @@ type Command struct {
 	Control                               bool
 	Clipboard, Privacy, LockAfter, Unlock bool
 	KeepAwake                             bool
-	DeviceKey, Route                      string
-	DevicePassword                        string
-	Clip                                  *LocalClip
+	// Audio 为 true 时允许向控制端传输被控端系统声音；AudioMute 会在
+	// 传输期间静音被控端本地播放，会话结束后恢复。
+	Audio, AudioMute bool
+	DeviceKey, Route string
+	DevicePassword   string
+	Clip             *LocalClip
 }
 
 type Event struct {
@@ -279,6 +282,11 @@ type Message struct {
 	// 被控端在 answer 中声明当前桌面环境支持的会话设置。
 	PrivacySupported   bool `json:"privacySupported,omitempty"`
 	LockAfterSupported bool `json:"lockAfterSupported,omitempty"`
+	// AudioSupported 表示被控端允许并支持传输系统声音；Audio 在 offer/prefs
+	// 中是控制端请求，在 answer 中是当前是否已启用声音传输。使用指针以区分
+	// 旧客户端未携带该字段（nil）和明确关闭（false）。
+	AudioSupported bool  `json:"audioSupported,omitempty"`
+	Audio          *bool `json:"audio,omitempty"`
 	// Privacy 与 LockAfter 是控制端在 offer/prefs 中请求的会话选项，
 	// 被控端仅在有键鼠控制权限时采纳，具体见 host.session。
 	Privacy        bool       `json:"privacy,omitempty"`

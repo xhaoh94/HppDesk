@@ -6,7 +6,7 @@
 #include <fstream>
 #include <thread>
 #include <vector>
-extern "C" __declspec(dllimport) const hp_api *hppet_remote_v4();
+extern "C" __declspec(dllimport) const hp_api *hppet_remote_v5();
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "line %d: %s\n", __LINE__, #x); return 1; } } while (0)
 
 int main(int argc, char **argv) {
@@ -14,7 +14,7 @@ int main(int argc, char **argv) {
     std::ifstream f(argv[1],std::ios::binary);
     std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(f)),{}), dst(1920*1080*3/2);
     CHECK(!bytes.empty());
-    auto api=hppet_remote_v4();
+    auto api=hppet_remote_v5();
     tailrtc_config_t c{};
     c.bind_ipv4=c.peer_ipv4="127.0.0.1";
     auto viewer=api->create(c.bind_ipv4,c.peer_ipv4,1,0,0,1);

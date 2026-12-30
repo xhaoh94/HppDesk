@@ -10,7 +10,7 @@ package main
 static const hp_api *api;
 static int load(uintptr_t sym){
     api=((const hp_api *(*)(void))sym)();
-    return api && api->version==4;
+    return api && api->version==5;
 }
 static void *create(char *a,char *b,int v,int c,int codec,int cursor){return api->create(a,b,v,c,codec,cursor);}
 static int capture(void *p,hp_picture *pic,unsigned char *buf,int n){return api->capture(p,pic,buf,n);}
@@ -23,6 +23,14 @@ static int readpic(void *p,hp_picture *pic,unsigned char *bytes,int n,int gpu){r
 static int sendmsg(void *p,unsigned char *data,int n){return api->send(p,data,n);}
 static void stats(void *p,hp_stats *out){api->stats(p,out);}
 static int desktop(void){return api->desktop();}
+static int audio_start(void *p,int m){return api->audio_start(p,m);}
+static void audio_stop(void *p){api->audio_stop(p);}
+static int audio_read(void *p,void *b,int n){return api->audio_read(p,(int16_t *)b,n);}
+static int audio_play_start(void *p,int r,int c){return api->audio_play_start(p,r,c);}
+static int audio_play_write(void *p,void *b,int n){return api->audio_play_write(p,(const int16_t *)b,n);}
+static void audio_play_stop(void *p){api->audio_play_stop(p);}
+static int read_message(void *p,unsigned char *b,int n){return api->read_message(p,b,n);}
+static int send_data(void *p,unsigned char *b,int n){return api->send_data(p,b,n);}
 */
 import "C"
 
@@ -38,6 +46,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"hppet/internal/remote"
+	remoteaudio "hppet/internal/remote/audio"
 )
 
 var loadMedia = sync.OnceValue(func() error {
@@ -59,7 +68,7 @@ func loadLibrary(path string) error {
 	if err != nil {
 		return fmt.Errorf("载入远程组件失败，请检查系统媒体功能包和安装文件 (%w)", err)
 	}
-	sym, err := windows.GetProcAddress(dll, "hppet_remote_v4")
+	sym, err := windows.GetProcAddress(dll, "hppet_remote_v5")
 	if err != nil || C.load(C.uintptr_t(sym)) == 0 {
 		return errors.New("远程组件版本不一致")
 	}
@@ -180,4 +189,72 @@ func (m *media) read(dst []byte, gpu bool) (picture, error) {
 		return picture{}, errors.New("H.264 解码失败")
 	}
 	return picture{int(pic.width), int(pic.height), uintptr(pic.texture), dst}, nil
+}
+
+func (m *media) startAudio(mute bool) error {
+	if C.audio_start(m.ptr, flag(mute)) < 0 {
+		return errors.New("WASAPI 声音采集初始化失败")
+	}
+	return nil
+}
+
+func (m *media) stopAudio() {
+	if m.ptr != nil {
+		C.audio_stop(m.ptr)
+	}
+}
+
+func (m *media) readAudio(dst []int16) (int, error) {
+	if len(dst) == 0 {
+		return 0, nil
+	}
+	n := int(C.audio_read(m.ptr, unsafe.Pointer(&dst[0]), C.int(len(dst))))
+	if n < 0 {
+		return 0, errors.New("WASAPI 声音采集已中断")
+	}
+	return n, nil
+}
+
+func (m *media) sendHostData(p []byte) bool {
+	if len(p) == 0 || len(p) > 2048 {
+		return false
+	}
+	return C.send_data(m.ptr, (*C.uchar)(unsafe.Pointer(&p[0])), C.int(len(p))) >= 0
+}
+
+func (m *media) readHostData() ([]byte, bool) {
+	buf := make([]byte, 1024)
+	n := int(C.read_message(m.ptr, (*C.uchar)(unsafe.Pointer(&buf[0])), C.int(len(buf))))
+	if n <= 0 {
+		return nil, false
+	}
+	return buf[:n], true
+}
+
+type windowsAudioOutput struct {
+	m *media
+}
+
+func (o *windowsAudioOutput) WritePCM(pcm []int16) error {
+	if len(pcm) == 0 {
+		return nil
+	}
+	if C.audio_play_write(o.m.ptr, unsafe.Pointer(&pcm[0]), C.int(len(pcm))) < 0 {
+		return errors.New("音频播放失败")
+	}
+	return nil
+}
+
+func (o *windowsAudioOutput) Close() error {
+	if o.m != nil && o.m.ptr != nil {
+		C.audio_play_stop(o.m.ptr)
+	}
+	return nil
+}
+
+func newAudioOutput(m *media) (audioOutput, error) {
+	if C.audio_play_start(m.ptr, C.int(remoteaudio.SampleRate), C.int(remoteaudio.Channels)) < 0 {
+		return nil, errors.New("无法打开 Windows 音频输出设备")
+	}
+	return &windowsAudioOutput{m: m}, nil
 }

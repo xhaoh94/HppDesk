@@ -41,6 +41,7 @@ type remoteState struct {
 	devices                               *ui.Signal[map[string]remote.DevicePrefs]
 	platforms                             *ui.Signal[map[string]string]
 	clipboard, privacy, lockAfter, unlock *ui.Signal[bool]
+	audio, audioMute                      *ui.Signal[bool]
 	keepAwake                             *ui.Signal[bool]
 	wakeEdit                              *ui.Signal[*remoteWakeEditor]
 	qualityEdit                           *ui.Signal[*remoteQualityEditor]
@@ -84,6 +85,8 @@ func newRemoteState(store *core.Store) *remoteState {
 		wakeEdit:    ui.NewSignal[*remoteWakeEditor](nil),
 		qualityEdit: ui.NewSignal[*remoteQualityEditor](nil),
 		clipboard:   ui.NewSignal(store.Settings.RemoteClipboard), privacy: ui.NewSignal(store.Settings.RemotePrivacy),
+		audio:              ui.NewSignal(store.Settings.RemoteAudio && remote.AudioHostSupported()),
+		audioMute:          ui.NewSignal(store.Settings.RemoteAudioMute),
 		lockAfter:          ui.NewSignal(store.Settings.RemoteLockAfter && remote.LockAfterSupported()),
 		lockAfterSupported: remote.LockAfterSupported(),
 		unlockSupported:    remote.SystemUnlockSupported(),
@@ -610,7 +613,8 @@ func (a *App) launchRemote(target remote.Peer, local string, list []remote.Peer,
 	}
 	cmd := remote.Command{Op: "host", LAN: lan, Local: local, Peers: list, Quality: r.quality.Peek(), Credential: a.Store.Settings.RemoteCredential,
 		Control: scope.Control, Clipboard: scope.Control && r.clipboard.Peek(), Privacy: r.privacy.Peek(), Unlock: scope.Control && r.unlock.Peek(),
-		LockAfter: r.lockAfter.Peek() && r.lockAfterSupported, KeepAwake: r.keepAwake.Peek() && remote.KeepAwakeSupported()}
+		LockAfter: r.lockAfter.Peek() && r.lockAfterSupported, KeepAwake: r.keepAwake.Peek() && remote.KeepAwakeSupported(),
+		Audio: r.audio.Peek() && remote.AudioHostSupported(), AudioMute: r.audioMute.Peek()}
 	var worker *remote.Worker
 	var err error
 	worker, err = remote.Start(cmd, func(ev remote.Event) {

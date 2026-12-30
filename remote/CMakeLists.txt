@@ -23,8 +23,8 @@ target_link_libraries(remote_input PRIVATE capture)
 add_test(NAME remote_input COMMAND remote_input)
 add_library(decode STATIC native/decoder.cpp)
 target_link_libraries(decode PUBLIC d3d11 mfplat mfuuid ole32 wmcodecdspuuid strmiids)
-add_library(hppet-media SHARED native/bridge.cpp)
-target_link_libraries(hppet-media PRIVATE capture decode tailrtc)
+add_library(hppet-media SHARED native/bridge.cpp native/audio.cpp)
+target_link_libraries(hppet-media PRIVATE capture decode tailrtc winmm ole32)
 
 # The normal remote worker never talks to Winlogon. This separate, static-CRT
 # Credential Provider is loaded by LogonUI and consumes only the short-lived,

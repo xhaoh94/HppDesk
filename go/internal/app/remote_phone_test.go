@@ -1773,6 +1773,9 @@ func (p *orientationProbe) LocalNetworks() (string, error) { return "[]", nil }
 func (p *orientationProbe) OpenVideo(int, int, int, int) (androidbridge.VideoDecoder, error) {
 	return nil, nil
 }
+func (p *orientationProbe) OpenAudio(int, int) (androidbridge.AudioPlayer, error) {
+	return nil, nil
+}
 func (p *orientationProbe) KeepScreen(bool) error { return nil }
 func (p *orientationProbe) SetOrientation(mode string) error {
 	p.calls <- mode

@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/egoist/mygo/native"
 	"hppet/internal/remote"
+	remoteaudio "hppet/internal/remote/audio"
 	"hppet/internal/remote/pipe"
 	"hppet/modules/androidbridge"
 )
@@ -18,12 +20,40 @@ type testPlatform struct {
 	androidbridge.Remote
 	opened      []*testDecoder
 	unsupported map[int]bool
+	audio       *testAudioPlayer
+	openedAudio bool
+}
+
+type testAudioPlayer struct {
+	written chan []byte
+	closed  atomic.Bool
+}
+
+func (p *testAudioPlayer) Write(pcm []byte) error {
+	select {
+	case p.written <- append([]byte(nil), pcm...):
+	default:
+	}
+	return nil
+}
+
+func (p *testAudioPlayer) Close() error {
+	p.closed.Store(true)
+	return nil
 }
 
 type testDecoder struct {
 	width, height int
 	closed        bool
 	empty         int
+}
+
+func (p *testPlatform) OpenAudio(rate, channels int) (androidbridge.AudioPlayer, error) {
+	p.openedAudio = true
+	if p.audio == nil {
+		return nil, errors.New("audio unavailable")
+	}
+	return p.audio, nil
 }
 
 func (p *testPlatform) OpenVideo(w, h, fps, codec int) (androidbridge.VideoDecoder, error) {
@@ -116,7 +146,7 @@ func TestSessionPermissions(t *testing.T) {
 			platform := new(testPlatform)
 			s := &Session{Quality: remote.Presets[0], Platform: platform, Input: make(chan []byte, 1)}
 			done := make(chan error, 1)
-			go func() { done <- s.play(ctx, nil, &dst, nil, nil, control) }()
+			go func() { done <- s.play(ctx, nil, &dst, nil, nil, control, false) }()
 			s.Input <- []byte{5, 0, 0, 3, 'T', 'a', 'b'}
 			synctest.Wait()
 			cancel()
@@ -153,7 +183,7 @@ func TestSessionDisplayRequests(t *testing.T) {
 		var events []event
 		s.Displays = func(name string, msg remote.Message) { events = append(events, event{name, msg}) }
 		done := make(chan error, 1)
-		go func() { done <- s.play(ctx, packets, &dst, write, messages, false) }()
+		go func() { done <- s.play(ctx, packets, &dst, write, messages, false, false) }()
 		s.DisplayRequests <- remote.Message{Type: "virtual-add", Width: 1920, Height: 1080}
 		synctest.Wait()
 		if len(sent) != 1 || sent[0].Type != "virtual-add" || sent[0].Width != 1920 {
@@ -169,6 +199,40 @@ func TestSessionDisplayRequests(t *testing.T) {
 		cancel()
 		if !errors.Is(<-done, context.Canceled) {
 			t.Fatal("session did not close")
+		}
+	})
+}
+
+func TestSessionAudioPlayback(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		platform := &testPlatform{audio: &testAudioPlayer{written: make(chan []byte, 1)}}
+		s := &Session{Quality: remote.Presets[0], Platform: platform}
+		packets := make(chan pipe.Packet, 1)
+		var dst bytes.Buffer
+		done := make(chan error, 1)
+		go func() {
+			done <- s.play(ctx, packets, &dst, func(remote.Message) error { return nil }, nil, false, true)
+		}()
+		var encoded []byte
+		enc := remoteaudio.NewEncoder()
+		enc.Feed48k(make([]int16, 48*2*20), func(pkt []byte) {
+			encoded = append([]byte(nil), pkt...)
+		})
+		packets <- pipe.Packet{Kind: pipe.Audio, Data: encoded}
+		synctest.Wait()
+		select {
+		case pcm := <-platform.audio.written:
+			if len(pcm) != remoteaudio.FrameSamples*remoteaudio.Channels*2 {
+				t.Fatalf("音频帧长度错误: %d", len(pcm))
+			}
+		default:
+			t.Fatal("未播放解码后的音频")
+		}
+		cancel()
+		if !errors.Is(<-done, context.Canceled) || !platform.audio.closed.Load() {
+			t.Fatal("会话结束时未关闭音频输出")
 		}
 	})
 }
@@ -190,7 +254,7 @@ func TestSessionVideo(t *testing.T) {
 		var sent []remote.Message
 		write := func(m remote.Message) error { sent = append(sent, m); return nil }
 		done := make(chan error, 1)
-		go func() { done <- s.play(ctx, packets, &dst, write, nil, false) }()
+		go func() { done <- s.play(ctx, packets, &dst, write, nil, false, false) }()
 		packets <- pipe.Packet{Kind: pipe.KeyFrame, Data: []byte{10}}
 		packets <- pipe.Packet{Kind: pipe.KeyFrame, Data: []byte{20}}
 		synctest.Wait()

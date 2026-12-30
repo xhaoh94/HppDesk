@@ -9,6 +9,7 @@ int hp_desktop_active(void);
 hp_host *hp_open(const char *local, const char *peer, int control, int codec, int show_cursor);
 int hp_capture(hp_host *h,uint8_t *data,int cap,int *width,int *height);
 int hp_publish(hp_host *h,const uint8_t *data,int len,int key,uint32_t ts);
+int hp_send_data(hp_host *h,const uint8_t *data,int len);
 int hp_answer(hp_host *h, const char *offer, char *out, int len);
 int hp_state(hp_host *h);
 typedef struct { uint32_t id; int width, height; char name[64]; } hp_output;

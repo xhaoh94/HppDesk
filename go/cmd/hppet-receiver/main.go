@@ -39,15 +39,17 @@ import (
 	"time"
 	"unsafe"
 
+	remoteaudio "hppet/internal/remote/audio"
 	"hppet/internal/remote/pipe"
 )
 
 var (
-	frames  = make(chan pipe.Packet, 8)
-	ended   = make(chan struct{}, 1)
-	idr     = make(chan struct{}, 1)
-	cursors = make(chan []byte, 1)
-	needKey atomic.Bool
+	frames       = make(chan pipe.Packet, 8)
+	ended        = make(chan struct{}, 1)
+	idr          = make(chan struct{}, 1)
+	cursors      = make(chan []byte, 1)
+	audioPackets = make(chan []byte, 32)
+	needKey      atomic.Bool
 )
 
 func requestIDR() {
@@ -90,15 +92,37 @@ func hpFrame(p *C.uint8_t, n C.size_t, key C.int) {
 	}
 }
 
-// hpData 接收宿主发来的光标元数据（0x10 嵌入标志 / 0x11 光标形状），
-// 只保留最新一条，避免阻塞 RTC I/O 线程。
+// hpData 接收宿主发来的光标元数据（0x10 嵌入标志 / 0x11 光标形状）
+// 与声音包（0x20）。光标只保留最新一条；声音包保持顺序，队列满时丢弃
+// 最旧的一帧以限制延迟，避免阻塞 RTC I/O 线程。
 //
 //export hpData
 func hpData(p *C.uint8_t, n C.size_t) {
-	if n < 2 || n > 257 {
+	if n < 1 || n > 4096 {
 		return
 	}
 	b := C.GoBytes(unsafe.Pointer(p), C.int(n))
+	if b[0] == remoteaudio.Opcode {
+		if n > remoteaudio.MaxPacketSize {
+			return
+		}
+		select {
+		case audioPackets <- b:
+		default:
+			select {
+			case <-audioPackets:
+			default:
+			}
+			select {
+			case audioPackets <- b:
+			default:
+			}
+		}
+		return
+	}
+	if n < 2 || n > 257 {
+		return
+	}
 	select {
 	case cursors <- b:
 	default:
@@ -274,6 +298,10 @@ func main() {
 			}
 		case p := <-cursors:
 			if pipe.Write(os.Stdout, pipe.Cursor, p) != nil {
+				return
+			}
+		case p := <-audioPackets:
+			if pipe.Write(os.Stdout, pipe.Audio, p) != nil {
 				return
 			}
 		case <-idr:

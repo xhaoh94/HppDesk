@@ -233,7 +233,8 @@ func (v *viewer) session(ctx context.Context, login loginRequest) error {
 	}
 	q := login.quality
 	q.Codec = codec
-	if err = put(conn, remote.Message{Type: "offer", Quality: q, SDP: offer}); err != nil {
+	wantAudio := true
+	if err = put(conn, remote.Message{Type: "offer", Quality: q, SDP: offer, Audio: &wantAudio}); err != nil {
 		return err
 	}
 	conn.SetReadDeadline(time.Now().Add(12 * time.Second))
@@ -255,6 +256,15 @@ func (v *viewer) session(ctx context.Context, login loginRequest) error {
 	}
 	if _, err = m.signal(answer.SDP); err != nil {
 		return err
+	}
+	var audioOut audioOutput
+	if answer.AudioSupported && answer.Audio != nil && *answer.Audio {
+		if out, audioErr := newAudioOutput(m); audioErr != nil {
+			notify(remote.Event{State: "warning", Detail: "本机声音播放未开启：" + audioErr.Error()})
+		} else {
+			audioOut = out
+			defer audioOut.Close()
+		}
 	}
 	if q.Codec != login.quality.Codec {
 		notify(remote.Event{State: "quality", Quality: q})
@@ -285,6 +295,8 @@ func (v *viewer) session(ctx context.Context, login loginRequest) error {
 	defer heartbeat.Stop()
 	sample := time.NewTicker(time.Second)
 	defer sample.Stop()
+	audioTick := time.NewTicker(audioPollInterval)
+	defer audioTick.Stop()
 	primary := newPlayer(v, m)
 	var lastChange time.Time
 	var pending remote.Quality
@@ -436,6 +448,27 @@ func (v *viewer) session(ctx context.Context, login loginRequest) error {
 			}
 			if err = outputs.sample(now); err != nil {
 				return err
+			}
+		case <-audioTick.C:
+			if audioOut != nil {
+				for i := 0; i < 32; i++ {
+					data, ok := m.readHostData()
+					if !ok {
+						break
+					}
+					if len(data) == 0 || data[0] != audioOpcode {
+						continue
+					}
+					pcm, decodeErr := decodeViewerAudioPacket(data)
+					if decodeErr != nil {
+						continue
+					}
+					if writeErr := audioOut.WritePCM(pcm); writeErr != nil {
+						_ = audioOut.Close()
+						audioOut = nil
+						break
+					}
+				}
 			}
 		}
 	}

@@ -398,6 +398,11 @@ int hp_publish(hp_host *h,const uint8_t *data,int len,int key,uint32_t ts) {
     return result;
 }
 
+int hp_send_data(hp_host *h,const uint8_t *data,int len) {
+    if(!h || !h->rtc || !data || len<=0 || len>2048)return -1;
+    return tailrtc_send_datachannel_binary(h->rtc,data,(size_t)len);
+}
+
 hp_host *hp_open(const char *local, const char *peer, int control,int codec,int show_cursor) {
     if(codec<0||codec>TAILRTC_CODEC_AV1)return NULL;
     hp_host *h = calloc(1, sizeof(*h));

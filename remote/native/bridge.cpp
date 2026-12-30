@@ -1,5 +1,6 @@
 // hppet remote component. All API calls made by a single locked Go thread.
 #include "decoder.h"
+#include "audio.h"
 #include "rtc/RtcMedia.h"
 #include "rtc/Input.h"
 #include "media/DesktopSync.h"
@@ -88,6 +89,10 @@ struct Session {
     std::mutex cursorLock;
     std::string cursorShape{"default"};
     bool cursorEmbedded{},cursorShapeDirty{true},cursorEmbeddedDirty{true};
+    hp_audio_capture *audioCapture{};
+    hp_audio_play *audioPlay{};
+    std::mutex messageLock;
+    std::deque<std::vector<uint8_t>> messages;
 
     void setCursorShape(const char *shape){
         if(!shape || !control || viewer) return;
@@ -197,6 +202,14 @@ struct Session {
         timer.reset();
         staging.Reset();
         raw.reset();
+        if (audioPlay) {
+            hp_audio_play_stop(audioPlay);
+            audioPlay = nullptr;
+        }
+        if (audioCapture) {
+            hp_audio_capture_stop(audioCapture);
+            audioCapture = nullptr;
+        }
         tailrtc_destroy(rtc);
         decoder.reset();
         retired.clear();
@@ -273,6 +286,13 @@ static void *create(const char *local,const char *peer,int viewer,int control,in
     if(viewer){
         c.on_video=[](void *ud,const uint8_t *p,size_t n,uint32_t t,int k){
             static_cast<Session*>(ud)->push(p,n,t,k);
+        };
+        c.on_datachannel_message=[](void *ud,const uint8_t *p,size_t n){
+            auto &s=*static_cast<Session*>(ud);
+            if(!n || n>2048 || s.stopped) return;
+            std::lock_guard guard(s.messageLock);
+            if(s.messages.size()>=32) s.messages.pop_front();
+            s.messages.emplace_back(p,p+n);
         };
     }else if(control){
         c.on_datachannel_message=[](void *ud,const uint8_t *p,size_t n){
@@ -443,8 +463,57 @@ static void stats(void *handle,hp_stats *out){
           st.connected,st.datachannel_open,s.stopped.load()};
     if(int b=s.bitrate.exchange(0);b>0 && s.video) s.video->setTargetBitrate(std::min(b,s.stats->maxBitrate));
 }
+static int audioStart(void *handle,int mute){
+    auto &s=*static_cast<Session*>(handle);
+    if(s.stopped) return -1;
+    if(s.audioCapture){ hp_audio_capture_stop(s.audioCapture); s.audioCapture=nullptr; }
+    s.audioCapture=hp_audio_capture_start(mute?1:0);
+    return s.audioCapture?0:-1;
+}
+static void audioStop(void *handle){
+    auto &s=*static_cast<Session*>(handle);
+    if(s.audioCapture){ hp_audio_capture_stop(s.audioCapture); s.audioCapture=nullptr; }
+}
+static int audioRead(void *handle,int16_t *pcm,int maxSamples){
+    auto &s=*static_cast<Session*>(handle);
+    return hp_audio_capture_read(s.audioCapture,pcm,maxSamples);
+}
+static int audioPlayStart(void *handle,int rate,int channels){
+    auto &s=*static_cast<Session*>(handle);
+    if(s.audioPlay){ hp_audio_play_stop(s.audioPlay); s.audioPlay=nullptr; }
+    s.audioPlay=hp_audio_play_start(rate,channels);
+    return s.audioPlay?0:-1;
+}
+static int audioPlayWrite(void *handle,const int16_t *pcm,int samples){
+    auto &s=*static_cast<Session*>(handle);
+    return hp_audio_play_write(s.audioPlay,pcm,samples);
+}
+static void audioPlayStop(void *handle){
+    auto &s=*static_cast<Session*>(handle);
+    if(s.audioPlay){ hp_audio_play_stop(s.audioPlay); s.audioPlay=nullptr; }
+}
+static int readMessage(void *handle,uint8_t *out,int cap){
+    auto &s=*static_cast<Session*>(handle);
+    if(!out || cap<=0) return 0;
+    std::lock_guard guard(s.messageLock);
+    while(!s.messages.empty()){
+        auto &m=s.messages.front();
+        if(m.size()>size_t(cap)){ s.messages.pop_front(); continue; }
+        int n=int(m.size());
+        memcpy(out,m.data(),m.size());
+        s.messages.pop_front();
+        return n;
+    }
+    return 0;
+}
+static int sendData(void *handle,const uint8_t *data,int len){
+    auto &s=*static_cast<Session*>(handle);
+    if(!s.rtc || s.viewer || s.stopped || !data || len<=0 || len>2048) return -1;
+    return tailrtc_send_datachannel_binary(s.rtc,data,size_t(len));
+}
 static void destroy(void *handle){delete static_cast<Session*>(handle);}
-extern "C" __declspec(dllexport) const hp_api *hppet_remote_v4(){
-    static const hp_api api={4,create,signalSDP,stream,poll,sendInput,stats,destroy,desktop,capture,encoded,publish};
+extern "C" __declspec(dllexport) const hp_api *hppet_remote_v5(){
+    static const hp_api api={5,create,signalSDP,stream,poll,sendInput,stats,destroy,desktop,capture,encoded,publish,
+                             audioStart,audioStop,audioRead,audioPlayStart,audioPlayWrite,audioPlayStop,readMessage,sendData};
     return &api;
 }

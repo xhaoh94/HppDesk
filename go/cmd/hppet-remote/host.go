@@ -84,6 +84,7 @@ var releaseVersion string
 type host struct {
 	control                               bool
 	clipboard, privacy, lockAfter, unlock bool
+	audio, audioMute                      bool
 	unlockLimits                          loginLimits
 	unlocking                             atomic.Bool
 	password                              *remote.PasswordRecord
@@ -370,7 +371,7 @@ func serve(ctx context.Context, c remote.Command, cmds <-chan remote.Command) er
 	}
 	defer ln.Close()
 	unlock := c.Control && c.Unlock && remote.SystemUnlockSupported()
-	h := &host{local: c.Local, lan: c.LAN, control: c.Control, clipboard: c.Control && c.Clipboard, privacy: c.Privacy, lockAfter: c.LockAfter, unlock: unlock, password: password}
+	h := &host{local: c.Local, lan: c.LAN, control: c.Control, clipboard: c.Control && c.Clipboard, privacy: c.Privacy, lockAfter: c.LockAfter, audio: c.Audio, audioMute: c.AudioMute, unlock: unlock, password: password}
 	h.refresh(c.Peers)
 	in := make(chan request)
 	stopped := make(chan error, 1)
@@ -462,6 +463,38 @@ func (h *host) session(ctx context.Context, req request, cmds <-chan remote.Comm
 		mainScreen = outputs.main
 	}
 	streaming := false
+	audioOK := h.audio && remote.AudioHostSupported()
+	wantAudio := audioOK && req.offer.Audio != nil && *req.offer.Audio
+	audioOn := false
+	var audioPump *hostAudioPump
+	var audioTicker *time.Ticker
+	var audioC <-chan time.Time
+	stopAudio := func() {
+		if audioTicker != nil {
+			audioTicker.Stop()
+			audioTicker = nil
+			audioC = nil
+		}
+		if audioOn {
+			m.stopAudio()
+			audioOn = false
+		}
+		audioPump = nil
+	}
+	startAudio := func() {
+		if audioOn || !wantAudio || !streaming || !audioOK {
+			return
+		}
+		if err := m.startAudio(h.audioMute); err != nil {
+			audioOK = false
+			notify(remote.Event{State: "warning", Detail: "声音共享未开启：" + err.Error()})
+			return
+		}
+		audioOn = true
+		audioPump = newHostAudioPump()
+		audioTicker = time.NewTicker(audioPollInterval)
+		audioC = audioTicker.C
+	}
 	// 控制端可在 offer/prefs 中请求隐私屏与断开后锁屏；被控端只给有键鼠权限的会话。
 	lockAfter := h.lockAfter || (control && req.offer.LockAfter)
 	privacy := h.privacy || (control && req.offer.Privacy)
@@ -479,6 +512,8 @@ func (h *host) session(ctx context.Context, req request, cmds <-chan remote.Comm
 		interrupted = p.interrupted
 	}
 	defer func() {
+		// 先停止声音采集并恢复被控端静音状态，再关闭主媒体连接。
+		stopAudio()
 		// 先关闭采集和输入，再请求系统锁屏，最后恢复本机显示。
 		// 主采集必须先停止，才能安全移除它正在采集的虚拟桌面。
 		m.close()
@@ -503,6 +538,7 @@ func (h *host) session(ctx context.Context, req request, cmds <-chan remote.Comm
 		ActiveScreen: mainScreen,
 		Version:      releaseVersion, Platform: runtime.GOOS, Clipboard: control && h.clipboard,
 		PrivacySupported: privacySupported(), LockAfterSupported: lockAfterSupported(),
+		AudioSupported: audioOK, Audio: &wantAudio,
 		Wake: remote.LocalWakeAdapters(),
 	}); err != nil {
 		return err
@@ -600,6 +636,16 @@ func (h *host) session(ctx context.Context, req request, cmds <-chan remote.Comm
 				return nil
 			}
 			req.conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+			if msg.Type == "prefs" && audioOK && msg.Audio != nil {
+				if *msg.Audio != wantAudio {
+					wantAudio = *msg.Audio
+					if wantAudio {
+						startAudio()
+					} else {
+						stopAudio()
+					}
+				}
+			}
 			switch msg.Type {
 			case "ping":
 				if put(req.conn, remote.Message{Type: "pong"}) != nil {
@@ -718,8 +764,7 @@ func (h *host) session(ctx context.Context, req request, cmds <-chan remote.Comm
 					return err
 				}
 			case "prefs":
-				// 观看会话可能误收到控制端的设置消息；忽略它而不是
-				// 把正常的视频会话当成协议错误断开。
+				// 声音开关已在上方处理；隐私屏和锁屏仍只对有键鼠权限的会话开放。
 				if !control {
 					continue
 				}
@@ -774,6 +819,14 @@ func (h *host) session(ctx context.Context, req request, cmds <-chan remote.Comm
 			default:
 				return nil
 			}
+		case <-audioC:
+			if audioPump != nil {
+				if e := audioPump.pump(m); e != nil {
+					stopAudio()
+					audioOK = false
+					notify(remote.Event{State: "warning", Detail: "声音共享已停止：" + e.Error()})
+				}
+			}
 		case <-pump:
 			if err := outputs.pump(); err != nil {
 				return err
@@ -804,6 +857,7 @@ func (h *host) session(ctx context.Context, req request, cmds <-chan remote.Comm
 						return err
 					}
 					streaming = true
+					startAudio()
 					if d := m.interval(); d > 0 {
 						frames := time.NewTicker(d)
 						defer frames.Stop()

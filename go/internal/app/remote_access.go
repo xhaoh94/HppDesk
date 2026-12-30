@@ -326,6 +326,8 @@ func (a *App) remoteSettings() {
 			})
 		}
 		a.remoteOption("允许复制文字和文件", r.clipboard, &a.Store.Settings.RemoteClipboard, true, false)
+		a.remoteOption("传输声音", r.audio, &a.Store.Settings.RemoteAudio, false, !remote.AudioHostSupported())
+		a.remoteOption("被控端静音", r.audioMute, &a.Store.Settings.RemoteAudioMute, false, !remote.AudioHostSupported())
 		if runtime.GOOS == "windows" {
 			a.remoteOption("共享时开启隐私屏", r.privacy, &a.Store.Settings.RemotePrivacy, false, false)
 		}

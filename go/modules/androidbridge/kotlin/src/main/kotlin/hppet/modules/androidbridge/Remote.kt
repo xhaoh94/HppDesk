@@ -2,6 +2,9 @@ package hppet.modules.androidbridge
 
 import android.content.Context
 import android.content.pm.ActivityInfo
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
 import android.media.Image
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
@@ -76,6 +79,10 @@ private class PhoneRemote : Remote {
         }
     }
 
+    override fun openAudio(sampleRate: Long, channels: Long): AudioPlayer {
+        return RemoteAudioPlayer(sampleRate.toInt(), channels.toInt())
+    }
+
     override fun openVideo(width: Long, height: Long, fps: Long, codec: Long): VideoDecoder {
         val mime = when (codec) {
             0L -> MediaFormat.MIMETYPE_VIDEO_AVC
@@ -84,6 +91,54 @@ private class PhoneRemote : Remote {
             else -> error("不支持的视频编码")
         }
         return RemoteVideoDecoder(width.toInt(), height.toInt(), fps.toInt(), mime)
+    }
+}
+
+private class RemoteAudioPlayer(sampleRate: Int, channels: Int) : AudioPlayer {
+    private val track: AudioTrack
+
+    init {
+        require(sampleRate >= 8000 && sampleRate <= 192000) { "不支持的音频采样率" }
+        require(channels == 1 || channels == 2) { "不支持的音频声道数" }
+        val mask = if (channels == 2) AudioFormat.CHANNEL_OUT_STEREO else AudioFormat.CHANNEL_OUT_MONO
+        val minBuffer = AudioTrack.getMinBufferSize(sampleRate, mask, AudioFormat.ENCODING_PCM_16BIT)
+        check(minBuffer > 0) { "设备不支持当前音频参数" }
+        val bufferSize = maxOf(minBuffer * 4, sampleRate * channels * 2 / 5)
+        track = AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                    .build()
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(sampleRate)
+                    .setChannelMask(mask)
+                    .build()
+            )
+            .setBufferSizeInBytes(bufferSize)
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .build()
+        check(track.state == AudioTrack.STATE_INITIALIZED) { "无法初始化音频输出" }
+        track.play()
+    }
+
+    override fun write(pcm: ByteArray) {
+        var offset = 0
+        while (offset < pcm.size) {
+            val n = track.write(pcm, offset, pcm.size - offset, AudioTrack.WRITE_BLOCKING)
+            if (n < 0) throw IllegalStateException("音频播放失败 ($n)")
+            offset += n
+        }
+    }
+
+    override fun close() {
+        runCatching { track.pause() }
+        runCatching { track.flush() }
+        runCatching { track.stop() }
+        runCatching { track.release() }
     }
 }
 

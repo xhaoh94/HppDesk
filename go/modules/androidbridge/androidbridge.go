@@ -16,6 +16,8 @@ type Remote interface {
 	ReceiverPath() (string, error)
 	LocalNetworks() (string, error)
 	OpenVideo(width, height, fps, codec int) (VideoDecoder, error)
+	// OpenAudio opens the controller's AudioTrack for 16-bit PCM playback.
+	OpenAudio(sampleRate, channels int) (AudioPlayer, error)
 	KeepScreen(on bool) error
 	// SetOrientation applies the controller screen orientation. Supported values
 	// are auto, portrait and landscape.
@@ -29,6 +31,13 @@ type VideoDecoder interface {
 	// Name 返回当前解码器类型（例如「硬解」/「软解」），用于性能面板展示。
 	Name() string
 	Decode(packet []byte, key bool, target *native.Buffer) (int, error)
+}
+
+// AudioPlayer writes interleaved signed 16-bit little-endian PCM to the
+// controller's audio output.
+type AudioPlayer interface {
+	io.Closer
+	Write(pcm []byte) error
 }
 
 // Bridge 是 Android 平台能力的接口，由 Kotlin 实现。
