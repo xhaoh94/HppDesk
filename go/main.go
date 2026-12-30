@@ -48,6 +48,8 @@ func main() {
 	}
 	store := core.LoadStore(dir)
 	engine := core.NewEngine("")
+	core.CleanupStaleKernels()
+	installSignalCleanup(engine)
 	a := app.New(store, engine, dir)
 	a.AutostartFlag = slices.Contains(os.Args[1:], "--autostart")
 

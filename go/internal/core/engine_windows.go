@@ -68,3 +68,9 @@ func closeKillOnClose(job any) {
 		windows.CloseHandle(j.h)
 	}
 }
+
+// CleanupStaleKernels keeps a uniform API across platforms; Windows kills the
+// kernel through the Job Object when the app exits.
+func CleanupStaleKernels() {}
+
+func cleanupStaleKernels() {}

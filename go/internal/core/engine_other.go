@@ -16,3 +16,7 @@ func killProcessTree(cmd *exec.Cmd, job any) error {
 }
 
 func closeKillOnClose(job any) {}
+
+func CleanupStaleKernels() {}
+
+func cleanupStaleKernels() {}

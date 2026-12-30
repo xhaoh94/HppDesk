@@ -127,6 +127,7 @@ func (e *Engine) Start(p *Profile) error {
 	if _, err := os.Stat(corePath); err != nil {
 		return fmt.Errorf("内核文件不可用：%w", err)
 	}
+	cleanupStaleKernels()
 
 	args := BuildArgs(p)
 	e.mu.Lock()
