@@ -219,8 +219,9 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y \
-            build-essential cmake pkg-config bzip2 \
-            libwayland-dev libwayland-bin libx264-164 ffmpeg
+            build-essential cmake pkg-config bzip2 nasm \
+            libwayland-dev libwayland-bin libx264-164 \
+            libx265-dev libaom-dev libdav1d-dev
 
       - name: Build Linux remote worker
         run: |
@@ -265,17 +266,20 @@ jobs:
           x264="$(ldconfig -p | awk '$1 ~ /^libx264\.so/ {print $NF; exit}')"
           test -n "$x264"
           cp -L "$x264" "$app_dir/usr/lib/"
+          # 只构建 hppet-remote 需要的 H.264/H.265/AV1 管道编解码能力，
+          # 不携带 Ubuntu full ffmpeg 的 libavfilter 全套音频/滤镜依赖。
+          ffmpeg="$PWD/target/min-ffmpeg/ffmpeg"
+          bash remote/linux/build-min-ffmpeg.sh "$ffmpeg"
+          test -x "$ffmpeg"
           # ffmpeg 的依赖放在私有目录，通过 usr/bin/ffmpeg 包装脚本注入库路径，
           # 避免污染 hppet 主程序的库搜索路径，也避免与宿主桌面库冲突。
-          ffmpeg="$(command -v ffmpeg)"
-          test -n "$ffmpeg"
           ffmpeg_root="$app_dir/usr/libexec/hppet"
           mkdir -p "$ffmpeg_root/ffmpeg-lib"
           cp -L "$ffmpeg" "$ffmpeg_root/ffmpeg"
           ldd "$ffmpeg" | awk '{for (i=1;i<=NF;i++) if ($i ~ /^\//) print $i}' | while read -r lib; do
             base="$(basename "$lib")"
             case "$base" in
-              libc.so.*|libm.so.*|libdl.so.*|libpthread.so.*|librt.so.*|libresolv.so.*|ld-linux*.so.*) continue ;;
+              libc.so.*|libm.so.*|libmvec.so.*|libdl.so.*|libpthread.so.*|librt.so.*|libresolv.so.*|ld-linux*.so.*) continue ;;
             esac
             cp -L "$lib" "$ffmpeg_root/ffmpeg-lib/" || true
           done
@@ -314,8 +318,18 @@ jobs:
           test -x "$RUNNER_TEMP/appimage-check/squashfs-root/usr/bin/hppet-remote"
           ls "$RUNNER_TEMP/appimage-check/squashfs-root/usr/lib"/libx264.so* >/dev/null
           test -x "$RUNNER_TEMP/appimage-check/squashfs-root/usr/bin/ffmpeg"
-          ffmpeg_help="$("$RUNNER_TEMP/appimage-check/squashfs-root/usr/bin/ffmpeg" -hide_banner -h encoder=libx265)"
-          grep -q "libx265" <<<"$ffmpeg_help"
+          ffmpeg_bin="$RUNNER_TEMP/appimage-check/squashfs-root/usr/bin/ffmpeg"
+          check_ffmpeg() {
+            local flag="$1" name="$2"
+            local out
+            out="$("$ffmpeg_bin" -hide_banner -h "$flag")"
+            grep -q " $name [" <<<"$out"
+          }
+          check_ffmpeg encoder=libx265 libx265
+          check_ffmpeg encoder=libaom-av1 libaom-av1
+          check_ffmpeg decoder=hevc hevc
+          check_ffmpeg decoder=h264 h264
+          check_ffmpeg decoder=libdav1d libdav1d
           test -f "$RUNNER_TEMP/appimage-check/squashfs-root/hppet.desktop"
 
       - name: Sign AppImage
