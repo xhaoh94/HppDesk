@@ -140,6 +140,8 @@ type Command struct {
 	// Audio 为 true 时允许向控制端传输被控端系统声音；AudioMute 会在
 	// 传输期间静音被控端本地播放，会话结束后恢复。
 	Audio, AudioMute bool
+	// Files 允许被控端接受文件传输会话，与控制会话相互独立。
+	Files            bool
 	DeviceKey, Route string
 	DevicePassword   string
 	Clip             *LocalClip
@@ -267,10 +269,12 @@ type Message struct {
 	Version      string       `json:"version,omitempty"`
 	Proof        []byte       `json:"proof,omitempty"`
 	Type         string       `json:"type"`
-	SDP          string       `json:"sdp,omitempty"`
-	Quality      Quality      `json:"quality,omitzero"`
-	Control      bool         `json:"control,omitempty"`
-	Platform     string       `json:"platform,omitempty"`
+	// Purpose 在 login 中区分普通远程控制与文件传输会话。
+	Purpose  string  `json:"purpose,omitempty"`
+	SDP      string  `json:"sdp,omitempty"`
+	Quality  Quality `json:"quality,omitzero"`
+	Control  bool    `json:"control,omitempty"`
+	Platform string  `json:"platform,omitempty"`
 	// ShowCursor 为 false 时宿主不把系统指针嵌入视频，由控制端本地绘制指针，
 	// 消除视频帧队列造成的光标延迟（缺省 true 以兼容桌面查看端）。
 	ShowCursor *bool `json:"showCursor,omitempty"`
@@ -314,7 +318,7 @@ func (r Reader) Next() (Message, error) {
 	if err != nil {
 		return msg, err
 	}
-	if err = json.Unmarshal(b, &msg); err != nil || msg.Type == "" || len(msg.Proof) > 1024 || len(msg.SDP) > 16384 || len(msg.PeerIP) > 64 || strings.ContainsRune(msg.SDP, 0) {
+	if err = json.Unmarshal(b, &msg); err != nil || msg.Type == "" || len(msg.Proof) > 1024 || len(msg.SDP) > 16384 || len(msg.PeerIP) > 64 || len(msg.Purpose) > 16 || strings.ContainsRune(msg.SDP, 0) {
 		return Message{}, errors.New("远程端返回了无效的会话数据")
 	}
 	if !msg.validLANIPs() {

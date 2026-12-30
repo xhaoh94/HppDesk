@@ -357,6 +357,13 @@ func (a *App) deviceMenu(item *ui.Store[cardData]) {
 			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Margin(2, 0), s.Background(remoteLine))
 		}
 		btn("复制 IP", iconCopy, itemStyle).OnClick(func() { ui.Current().Clipboard().SetText(d.ip); open.Set(false); a.notify("地址已复制") })
+		ui.Show(func() bool { return !a.isAndroid() && item.Get().platform != "android" }, func() {
+			btn("传输文件", iconFolderOpen, itemStyle).OnClick(func() {
+				cur := item.Get()
+				open.Set(false)
+				a.startFileTransfer(cur)
+			})
+		})
 		sep()
 		btn("修改画质", iconSliders, itemStyle).OnClick(func() {
 			cur := item.Get()

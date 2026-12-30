@@ -58,6 +58,19 @@ func Login(c *tls.Conn, reader Reader, password []byte) error {
 }
 
 func LoginDevice(c *tls.Conn, reader Reader, password []byte, info *LoginInfo) error {
+	return loginDevice(c, reader, password, info, "")
+}
+
+// LoginFiles authenticates a file-transfer-only connection. The host marks
+// this purpose so it can accept the connection even while a screen-control
+// session is active and without requiring an unlocked graphical desktop.
+func LoginFiles(c *tls.Conn, reader Reader, password []byte) (LoginInfo, error) {
+	var info LoginInfo
+	err := loginDevice(c, reader, password, &info, "files")
+	return info, err
+}
+
+func loginDevice(c *tls.Conn, reader Reader, password []byte, info *LoginInfo, purpose string) error {
 	if err := ValidatePassword(string(password)); err != nil {
 		return err
 	}
@@ -75,7 +88,7 @@ func LoginDevice(c *tls.Conn, reader Reader, password []byte, info *LoginInfo) e
 		return ErrAuthentication
 	}
 	send := json.NewEncoder(c)
-	if err = send.Encode(Message{Type: "login", Proof: request.Serialize()}); err != nil {
+	if err = send.Encode(Message{Type: "login", Proof: request.Serialize(), Purpose: purpose}); err != nil {
 		return err
 	}
 	challenge, err := reader.Next()
@@ -84,6 +97,9 @@ func LoginDevice(c *tls.Conn, reader Reader, password []byte, info *LoginInfo) e
 	}
 	switch challenge.Type {
 	case "busy":
+		if purpose == "files" {
+			return errors.New("对方正在使用远程桌面")
+		}
 		return errors.New("对方正在使用远程桌面或桌面已锁定")
 	case "locked":
 		return errors.New("对方系统已锁定，未启用或不支持远程系统解锁")

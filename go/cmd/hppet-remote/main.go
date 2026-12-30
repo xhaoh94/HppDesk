@@ -55,9 +55,11 @@ func main() {
 	case <-ctx.Done():
 		return
 	}
-	if err := prepareMedia(first); err != nil {
-		notify(remote.Event{State: "error", Detail: err.Error()})
-		return
+	if first.Op != "files" {
+		if err := prepareMedia(first); err != nil {
+			notify(remote.Event{State: "error", Detail: err.Error()})
+			return
+		}
 	}
 	if err := run(ctx, first, cmds); err != nil && ctx.Err() == nil {
 		notify(remote.Event{State: "error", Detail: err.Error()})
@@ -68,7 +70,7 @@ func run(ctx context.Context, c remote.Command, cmds <-chan remote.Command) erro
 	if c.Local == "" || c.Local != remote.IPv4(c.Local) {
 		return errors.New("本机地址无效")
 	}
-	if c.LAN.Enabled() && !c.LAN.All && (c.LAN.IP() != c.Local || !c.LAN.Current() || (c.Op == "view" && !c.LAN.Allows(c.Target.IP))) {
+	if c.LAN.Enabled() && !c.LAN.All && (c.LAN.IP() != c.Local || !c.LAN.Current() || ((c.Op == "view" || c.Op == "files") && !c.LAN.Allows(c.Target.IP))) {
 		return errors.New("局域网地址已变化，请刷新后重试")
 	}
 	switch c.Op {
@@ -79,6 +81,11 @@ func run(ctx context.Context, c remote.Command, cmds <-chan remote.Command) erro
 			return errors.New("远程参数错误")
 		}
 		return runViewer(ctx, c, cmds)
+	case "files":
+		if c.Target.IP == "" || c.Target.IP != remote.IPv4(c.Target.IP) || c.Target.IP == c.Local {
+			return errors.New("远程参数错误")
+		}
+		return runFiles(ctx, c, cmds)
 	default:
 		return errors.New("远程组件协议不匹配")
 	}

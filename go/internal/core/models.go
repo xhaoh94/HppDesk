@@ -133,9 +133,11 @@ type Settings struct {
 	RemoteRecent      map[string]int64              `json:"remoteRecent,omitempty"`
 	RemoteDevices     map[string]remote.DevicePrefs `json:"remoteDevices,omitempty"`
 	RemoteClipboard   bool                          `json:"remoteClipboard,omitempty"`
-	RemotePrivacy     bool                          `json:"remotePrivacy,omitempty"`
-	RemoteUnlock      bool                          `json:"remoteUnlock,omitempty"`
-	RemoteLockAfter   bool                          `json:"remoteLockAfter,omitempty"`
+	// RemoteFiles 允许被控端接受独立的文件传输会话。
+	RemoteFiles     bool `json:"remoteFiles"`
+	RemotePrivacy   bool `json:"remotePrivacy,omitempty"`
+	RemoteUnlock    bool `json:"remoteUnlock,omitempty"`
+	RemoteLockAfter bool `json:"remoteLockAfter,omitempty"`
 	// RemoteAudio 允许被控端在远程会话中传输系统声音。
 	RemoteAudio bool `json:"remoteAudio,omitempty"`
 	// RemoteAudioMute 在传输声音期间静音被控端本机播放。
@@ -150,6 +152,7 @@ type Settings struct {
 func DefaultSettings() Settings {
 	return Settings{
 		VPNFollowAppExit: true,
+		RemoteFiles:      true,
 		AutoStart:        false,
 		AutoConnect:      false,
 		SilentStart:      true,

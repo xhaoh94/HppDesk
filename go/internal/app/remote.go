@@ -33,6 +33,7 @@ type remoteState struct {
 	popup                                 *mygo.Window
 	local                                 string
 	views                                 *ui.Signal[[]*remoteView]
+	fileViews                             *ui.Signal[[]*remoteFileView]
 	status                                *ui.Signal[remote.Event]
 	quality                               *ui.Signal[remote.Quality]
 	recent                                *ui.Signal[map[string]int64]
@@ -41,6 +42,7 @@ type remoteState struct {
 	devices                               *ui.Signal[map[string]remote.DevicePrefs]
 	platforms                             *ui.Signal[map[string]string]
 	clipboard, privacy, lockAfter, unlock *ui.Signal[bool]
+	files                                 *ui.Signal[bool]
 	audio, audioMute                      *ui.Signal[bool]
 	keepAwake                             *ui.Signal[bool]
 	wakeEdit                              *ui.Signal[*remoteWakeEditor]
@@ -75,6 +77,7 @@ func newRemoteState(store *core.Store) *remoteState {
 		phone:        ui.NewSignal[*phoneViewer](nil),
 		passwordEdit: ui.NewSignal[*remotePasswordEditor](nil),
 		views:        newSliceSignal([]*remoteView{}),
+		fileViews:    newSliceSignal([]*remoteFileView{}),
 		secret:       ui.NewSignal(""), passwordSet: ui.NewSignal(len(store.Settings.RemoteCredential) > 0),
 		editing: ui.NewSignal(false), saving: ui.NewSignal(false),
 		control: ui.NewSignal(listen == nil || listen.Control),
@@ -84,7 +87,7 @@ func newRemoteState(store *core.Store) *remoteState {
 		keepAwake:   ui.NewSignal(store.Settings.RemoteKeepAwake && remote.KeepAwakeSupported()),
 		wakeEdit:    ui.NewSignal[*remoteWakeEditor](nil),
 		qualityEdit: ui.NewSignal[*remoteQualityEditor](nil),
-		clipboard:   ui.NewSignal(store.Settings.RemoteClipboard), privacy: ui.NewSignal(store.Settings.RemotePrivacy),
+		clipboard:   ui.NewSignal(store.Settings.RemoteClipboard), files: ui.NewSignal(store.Settings.RemoteFiles), privacy: ui.NewSignal(store.Settings.RemotePrivacy),
 		audio:              ui.NewSignal(store.Settings.RemoteAudio && remote.AudioHostSupported()),
 		audioMute:          ui.NewSignal(store.Settings.RemoteAudioMute),
 		lockAfter:          ui.NewSignal(store.Settings.RemoteLockAfter && remote.LockAfterSupported()),
@@ -179,6 +182,10 @@ func (a *App) resetRemote() {
 		v.worker.Close()
 	}
 	r.views.Set(nil)
+	for _, v := range r.fileViews.Peek() {
+		v.worker.Close()
+	}
+	r.fileViews.Set(nil)
 	r.stopHost()
 	if ended {
 		a.scheduleRemoteCheck(1200 * time.Millisecond)
@@ -228,7 +235,7 @@ func (r *remoteState) dismiss() {
 
 func (a *App) updateRemotePeers() {
 	r := a.remote
-	if r == nil || (len(r.views.Peek()) == 0 && r.worker == nil) {
+	if r == nil || (len(r.views.Peek()) == 0 && len(r.fileViews.Peek()) == 0 && r.worker == nil) {
 		return
 	}
 	local, peers := a.remoteDevices()
@@ -238,6 +245,18 @@ func (a *App) updateRemotePeers() {
 		}
 		if v.local != local || !containsPeer(peers, v.target) || v.key != a.recentKey(v.target) {
 			r.closeView(v)
+			continue
+		}
+		if route := sessionRoute(a.Peers.Peek(), v.target, v.lan); route != v.route && v.worker.Send(remote.Command{Op: "route", Route: route}) {
+			v.route = route
+		}
+	}
+	for _, v := range r.fileViews.Peek() {
+		if v.lan.Prefix.IsValid() {
+			continue
+		}
+		if v.local != local || !containsPeer(peers, v.target) || v.key != a.recentKey(v.target) {
+			a.closeFileView(v)
 			continue
 		}
 		if route := sessionRoute(a.Peers.Peek(), v.target, v.lan); route != v.route && v.worker.Send(remote.Command{Op: "route", Route: route}) {
@@ -270,6 +289,13 @@ func (a *App) remoteTick() {
 			}
 		} else if at := a.PeersAt.Peek(); at == 0 || nowMs() > at+60000 {
 			r.closeView(v)
+		}
+	}
+	for _, v := range r.fileViews.Peek() {
+		if v.lan.Prefix.IsValid() && !v.lan.Current() {
+			a.closeFileView(v)
+			a.refreshLAN()
+			a.Toast.Set("局域网地址已变化，已停止对应的文件传输")
 		}
 	}
 	if r.worker == nil {
@@ -614,7 +640,7 @@ func (a *App) launchRemote(target remote.Peer, local string, list []remote.Peer,
 	cmd := remote.Command{Op: "host", LAN: lan, Local: local, Peers: list, Quality: r.quality.Peek(), Credential: a.Store.Settings.RemoteCredential,
 		Control: scope.Control, Clipboard: scope.Control && r.clipboard.Peek(), Privacy: r.privacy.Peek(), Unlock: scope.Control && r.unlock.Peek(),
 		LockAfter: r.lockAfter.Peek() && r.lockAfterSupported, KeepAwake: r.keepAwake.Peek() && remote.KeepAwakeSupported(),
-		Audio: r.audio.Peek() && remote.AudioHostSupported(), AudioMute: r.audioMute.Peek()}
+		Audio: r.audio.Peek() && remote.AudioHostSupported(), AudioMute: r.audioMute.Peek(), Files: r.files.Peek()}
 	var worker *remote.Worker
 	var err error
 	worker, err = remote.Start(cmd, func(ev remote.Event) {

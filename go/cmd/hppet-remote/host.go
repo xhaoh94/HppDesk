@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"hppet/internal/remote"
+	"hppet/internal/remote/filetransfer"
 )
 
 // hostLANIPs 返回本机可被局域网访问的私有 IPv4，主网卡优先。
@@ -85,6 +86,7 @@ type host struct {
 	control                               bool
 	clipboard, privacy, lockAfter, unlock bool
 	audio, audioMute                      bool
+	files                                 bool
 	unlockLimits                          loginLimits
 	unlocking                             atomic.Bool
 	password                              *remote.PasswordRecord
@@ -205,11 +207,15 @@ func (h *host) accept(ctx context.Context, ln net.Listener, cfg *tls.Config, in 
 			if msg.Type != "login" || len(msg.Proof) == 0 {
 				return
 			}
-			if h.busy.Load() || h.unlocking.Load() {
+			isFile := msg.Purpose == "files"
+			if msg.Purpose != "" && !isFile {
+				return
+			}
+			if (h.busy.Load() || h.unlocking.Load()) && !isFile {
 				respond("busy")
 				return
 			}
-			if !activeDesktop() && !h.unlock {
+			if !isFile && !activeDesktop() && !h.unlock {
 				respond("locked")
 				return
 			}
@@ -223,7 +229,7 @@ func (h *host) accept(ctx context.Context, ln net.Listener, cfg *tls.Config, in 
 				return
 			}
 			h.attempts.success(peer.IP)
-			if !activeDesktop() {
+			if !isFile && !activeDesktop() {
 				if !h.unlock || !h.control || !h.unlockSystem(ctx, c, reader, peer) {
 					return
 				}
@@ -233,6 +239,21 @@ func (h *host) accept(ctx context.Context, ln net.Listener, cfg *tls.Config, in 
 			}
 			msg, err = reader.Next()
 			if err != nil {
+				return
+			}
+			if isFile {
+				if msg.Type != "files" {
+					return
+				}
+				if !h.files {
+					_ = put(c, remote.Message{Type: "files-denied"})
+					return
+				}
+				if err := put(c, remote.Message{Type: "files-ready", Platform: runtime.GOOS}); err != nil {
+					return
+				}
+				c.SetDeadline(time.Time{})
+				_ = filetransfer.Serve(ctx, reader.Reader, c)
 				return
 			}
 			// 已认证的连接可请求一次网络唤醒包，由本机在同一网段的接口上发出，
@@ -371,7 +392,7 @@ func serve(ctx context.Context, c remote.Command, cmds <-chan remote.Command) er
 	}
 	defer ln.Close()
 	unlock := c.Control && c.Unlock && remote.SystemUnlockSupported()
-	h := &host{local: c.Local, lan: c.LAN, control: c.Control, clipboard: c.Control && c.Clipboard, privacy: c.Privacy, lockAfter: c.LockAfter, audio: c.Audio, audioMute: c.AudioMute, unlock: unlock, password: password}
+	h := &host{local: c.Local, lan: c.LAN, control: c.Control, clipboard: c.Control && c.Clipboard, privacy: c.Privacy, lockAfter: c.LockAfter, audio: c.Audio, audioMute: c.AudioMute, files: c.Files, unlock: unlock, password: password}
 	h.refresh(c.Peers)
 	in := make(chan request)
 	stopped := make(chan error, 1)

@@ -263,6 +263,8 @@ func (a *App) remoteOption(label string, sig *ui.Signal[bool], saved *bool, need
 	ic := iconShield
 	if sig == r.clipboard {
 		ic = iconCopy
+	} else if sig == r.files {
+		ic = iconUpload
 	} else if sig == r.privacy {
 		ic = iconEyeOff
 	}
@@ -326,6 +328,7 @@ func (a *App) remoteSettings() {
 			})
 		}
 		a.remoteOption("允许复制文字和文件", r.clipboard, &a.Store.Settings.RemoteClipboard, true, false)
+		a.remoteOption("允许文件传输", r.files, &a.Store.Settings.RemoteFiles, false, false)
 		a.remoteOption("传输声音", r.audio, &a.Store.Settings.RemoteAudio, false, !remote.AudioHostSupported())
 		a.remoteOption("被控端静音", r.audioMute, &a.Store.Settings.RemoteAudioMute, false, !remote.AudioHostSupported())
 		if runtime.GOOS == "windows" {

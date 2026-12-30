@@ -15,7 +15,7 @@ func Start(first Command, notify func(Event)) (*Worker, error) {
 	if os.Geteuid() == 0 || os.Getuid() != os.Geteuid() {
 		return nil, errors.New("请在普通用户的图形桌面启动 hppet")
 	}
-	if first.Op != "host" && first.Op != "view" {
+	if first.Op != "host" && first.Op != "view" && first.Op != "files" {
 		return nil, errors.New("无效的远程操作")
 	}
 	path, err := os.Executable()
