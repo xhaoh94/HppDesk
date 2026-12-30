@@ -22,26 +22,19 @@ var trayIcon []byte
 
 func main() {
 	if runtime.GOOS == "windows" && len(os.Args) == 2 {
-		if platform.HandleAutoStartMaintenance(os.Args[1]) || platform.HandleWindowsUnlockMaintenance(os.Args[1]) {
+		if platform.HandleAutoStartMaintenance(os.Args[1]) || platform.HandleWindowsUnlockMaintenance(os.Args[1]) || platform.HandleCoreHelperMaintenance(os.Args[1]) {
+			return
+		}
+		if os.Args[1] == "--core-helper" {
+			if err := core.RunWindowsCoreHelper(); err != nil {
+				log.Printf("组网内核助手退出：%v", err)
+				os.Exit(1)
+			}
 			return
 		}
 	}
-	// 对齐 0.2：正式包默认以管理员身份启动（组网需要创建 TUN、改路由）；
-	// dev 构建保持普通权限，避免每次调试都弹 UAC。
-	// 用户拒绝 UAC 时按普通权限继续运行，界面顶部会显示提权提示条。
-	if runtime.GOOS == "windows" && !mygo.IsDev() && !platform.IsElevated() {
-		if err := platform.RelaunchAsAdmin(); err == nil {
-			return
-		}
-	}
-	// The Credential Provider is never loaded from the user-writable app
-	// directory. Release startup publishes it to System32 after the existing
-	// administrator elevation; dev builds intentionally leave it untouched.
-	if runtime.GOOS == "windows" && !mygo.IsDev() && platform.IsElevated() {
-		if err := platform.EnsureWindowsUnlockComponent(); err != nil {
-			log.Printf("Windows system unlock unavailable: %v", err)
-		}
-	}
+	// Windows 正式版也以普通用户权限运行界面，避免管理员窗口被 Windows UIPI
+	// 阻止远程输入；组网内核通过 --core-helper 单独提权启动。
 	dir, err := platform.DataDir()
 	if err != nil {
 		log.Fatal(err)

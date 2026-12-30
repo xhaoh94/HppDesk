@@ -131,12 +131,15 @@ func TestStartupAutoConnect(t *testing.T) {
 	a.Selected.Set("missing")
 	check("")
 	a.Selected.Set("last")
-	if runtime.GOOS == "windows" || runtime.GOOS == "linux" {
-		a.Elevated.Set(false)
-		a.CorePrepared.Set(false)
-		a.Store.Profiles[1].NoTun = false
+	a.Elevated.Set(false)
+	a.CorePrepared.Set(false)
+	a.Store.Profiles[1].NoTun = false
+	if runtime.GOOS == "linux" {
 		check("")
-		a.Store.Profiles[1].NoTun = true
+	} else {
+		// Windows 界面以普通权限运行，内核由提权助手启动，不再阻止自动连接。
 		check("last")
 	}
+	a.Store.Profiles[1].NoTun = true
+	check("last")
 }

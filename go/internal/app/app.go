@@ -833,10 +833,6 @@ func (a *App) connectFromOverviewID(id string) {
 		a.notify(a.kernelUnavailableMessage())
 		return
 	}
-	if runtime.GOOS == "windows" && !a.Elevated.Peek() && !profile.NoTun {
-		a.notify("创建虚拟网卡需要管理员权限，请点窗口顶部的「以管理员重启」")
-		return
-	}
 	a.spawnEngineStart(id)
 }
 
@@ -1359,11 +1355,9 @@ func (a *App) autoConnectProfile() *core.Profile {
 		return nil
 	}
 	p := a.Store.FindProfile(a.Selected.Peek())
-	// Linux 首次使用 TUN 需要 pkexec，Windows 需要管理员权限。
-	if p != nil && !p.NoTun && !a.Elevated.Peek() {
-		if runtime.GOOS == "windows" || runtime.GOOS == "linux" && !a.CorePrepared.Peek() {
-			return nil
-		}
+	// Linux 首次使用 TUN 需要 pkexec 授权；Windows 由内核助手在连接时按需提权。
+	if p != nil && !p.NoTun && runtime.GOOS == "linux" && !a.CorePrepared.Peek() {
+		return nil
 	}
 	return p
 }

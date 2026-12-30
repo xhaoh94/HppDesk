@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -17,7 +18,7 @@ func ensureEmbeddedFile(path string, data []byte, mode os.FileMode) error {
 	sumHex := hex.EncodeToString(sum[:])
 	metaPath := path + ".sha256"
 	if info, err := os.Stat(path); err == nil && info.Size() == int64(len(data)) {
-		if recorded, readErr := os.ReadFile(metaPath); readErr == nil && strings.TrimSpace(string(recorded)) == sumHex {
+		if recorded, readErr := os.ReadFile(metaPath); readErr == nil && strings.TrimSpace(string(recorded)) == sumHex && fileSHA256Matches(path, sumHex) {
 			return nil
 		}
 	}
@@ -39,6 +40,19 @@ func ensureEmbeddedFile(path string, data []byte, mode os.FileMode) error {
 		return fmt.Errorf("保存内核摘要失败：%w", err)
 	}
 	return nil
+}
+
+func fileSHA256Matches(path, want string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return false
+	}
+	return hex.EncodeToString(h.Sum(nil)) == want
 }
 
 func replaceEmbeddedFile(path string, data []byte, mode os.FileMode) error {

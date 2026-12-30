@@ -296,7 +296,8 @@ func (a *App) showElevationWarning() bool {
 	if runtime.GOOS == "linux" {
 		return !a.Elevated.Get() && !a.CorePrepared.Get()
 	}
-	return !a.Elevated.Get()
+	// Windows 界面按设计始终以普通权限运行，组网内核由提权助手单独启动。
+	return false
 }
 
 func (a *App) warnBanner() {

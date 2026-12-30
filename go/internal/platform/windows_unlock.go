@@ -33,13 +33,26 @@ func HandleWindowsUnlockMaintenance(arg string) bool {
 		}
 		return true
 	}
-	var err error
+	var errs []error
 	if arg == "--install-windows-unlock" {
-		err = installWindowsUnlock()
+		if err := installWindowsUnlock(); err != nil {
+			errs = append(errs, err)
+		}
+		if err := installCoreHelper(); err != nil {
+			errs = append(errs, err)
+		}
+		if err := repairAutoStartTask(); err != nil {
+			errs = append(errs, err)
+		}
 	} else {
-		err = removeWindowsUnlock()
+		if err := removeWindowsUnlock(); err != nil {
+			errs = append(errs, err)
+		}
+		if err := removeCoreHelper(); err != nil {
+			errs = append(errs, err)
+		}
 	}
-	if err != nil {
+	if len(errs) > 0 {
 		os.Exit(1)
 	}
 	return true

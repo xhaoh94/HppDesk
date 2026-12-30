@@ -76,7 +76,7 @@ func (t loginTask) needsRepair(exe string) bool {
 	}
 	s := t.Settings
 	// 这三项缺省时，计划任务会限制电池供电及最长运行时间。
-	return !t.current(exe) || t.Logon[0].UserID == "" || t.RunLevel != "HighestAvailable" ||
+	return !t.current(exe) || t.Logon[0].UserID == "" || t.RunLevel != "LeastPrivilege" ||
 		s.DisallowStartIfOnBatteries == nil || *s.DisallowStartIfOnBatteries ||
 		s.StopIfGoingOnBatteries == nil || *s.StopIfGoingOnBatteries ||
 		s.ExecutionTimeLimit != "PT0S"
@@ -142,7 +142,7 @@ func taskXML(exe, sid string) []byte {
 	doc := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>%s</UserId></LogonTrigger></Triggers>
-  <Principals><Principal id="User"><UserId>%s</UserId><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
+  <Principals><Principal id="User"><UserId>%s</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
   <Settings>
     <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
     <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
@@ -196,7 +196,7 @@ func registerTask(exe string) error {
 	return nil
 }
 
-func SetAutoStart(enable bool) error {
+func setAutoStartDirect(enable bool) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -220,6 +220,20 @@ func SetAutoStart(enable bool) error {
 	out, err := taskCommand("/Delete", "/TN", taskName, "/F")
 	if err != nil {
 		return fmt.Errorf("关闭开机自启失败：%w %s", err, strings.TrimSpace(decodeSchtasksOutput(out)))
+	}
+	return nil
+}
+
+func SetAutoStart(enable bool) error {
+	if IsElevated() {
+		return setAutoStartDirect(enable)
+	}
+	arg := "--disable-autostart"
+	if enable {
+		arg = "--enable-autostart"
+	}
+	if err := runElevatedMaintenance(arg); err != nil {
+		return fmt.Errorf("修改开机自启需要管理员授权：%w", err)
 	}
 	return nil
 }
@@ -250,6 +264,10 @@ func EnsureAutoStartCurrent() (bool, error) {
 	if !t.needsRepair(exe) {
 		return t.current(exe), nil
 	}
+	if !IsElevated() {
+		// 安装/升级器会在提权维护阶段修复；普通权限界面启动时不弹 UAC。
+		return t.current(exe), nil
+	}
 	if err = registerTask(exe); err != nil {
 		return t.current(exe), fmt.Errorf("修复开机自启失败：%w", err)
 	}
@@ -258,7 +276,52 @@ func EnsureAutoStartCurrent() (bool, error) {
 
 // 安装器的维护入口不初始化 UI、配置或内核。没有开启过自启时不请求提权。
 func HandleAutoStartMaintenance(arg string) bool {
-	if arg != "--sync-autostart" && arg != "--remove-autostart" {
+	if arg == "--enable-autostart" || arg == "--disable-autostart" {
+		if !IsElevated() {
+			if err := relaunchAsAdmin(true, false); err != nil {
+				os.Exit(1)
+			}
+			return true
+		}
+		var err error
+		if arg == "--enable-autostart" {
+			err = setAutoStartDirect(true)
+		} else {
+			err = setAutoStartDirect(false)
+		}
+		if err != nil {
+			os.Exit(1)
+		}
+		return true
+	}
+	if arg == "--remove-autostart" {
+		if !IsElevated() {
+			if err := relaunchAsAdmin(true, false); err != nil {
+				os.Exit(1)
+			}
+			return true
+		}
+		exe, err := os.Executable()
+		if err != nil {
+			os.Exit(1)
+		}
+		if installedExecutable(exe) {
+			t, err := readTask()
+			if err != nil {
+				os.Exit(1)
+			}
+			if t.belongsToApp() && strings.EqualFold(filepath.Clean(t.path()), filepath.Clean(exe)) {
+				if err = setAutoStartDirect(false); err != nil {
+					os.Exit(1)
+				}
+			}
+		}
+		if err := removeCoreHelper(); err != nil {
+			os.Exit(1)
+		}
+		return true
+	}
+	if arg != "--sync-autostart" {
 		return false
 	}
 	exe, err := os.Executable()
@@ -269,18 +332,11 @@ func HandleAutoStartMaintenance(arg string) bool {
 	if err != nil {
 		os.Exit(1)
 	}
-	remove := arg == "--remove-autostart"
-	if remove {
-		if !t.belongsToApp() || !strings.EqualFold(filepath.Clean(t.path()), filepath.Clean(exe)) {
-			return true
-		}
-	} else if !t.needsRepair(exe) {
+	if !t.needsRepair(exe) {
 		return true
 	}
 	if !IsElevated() {
 		err = relaunchAsAdmin(true, false)
-	} else if remove {
-		err = SetAutoStart(false)
 	} else {
 		err = registerTask(exe)
 	}

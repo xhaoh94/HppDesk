@@ -15,6 +15,10 @@ import (
 
 const kernelRPCPortal = "127.0.0.1:15888"
 
+func (e *Engine) startPlatformKernel(*Profile, []string, bool) (bool, error) {
+	return false, nil
+}
+
 func prepareCommand(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 }

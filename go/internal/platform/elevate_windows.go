@@ -131,6 +131,47 @@ func relaunchAsAdmin(wait, replacing bool) error {
 	return nil
 }
 
+// runElevatedMaintenance 以管理员身份运行当前程序的单个维护参数并等待结束。
+// 用于普通权限界面修改自启等需要管理员权限的系统设置。
+func runElevatedMaintenance(arg string) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	exePtr, err := syscall.UTF16PtrFromString(exe)
+	if err != nil {
+		return err
+	}
+	opPtr, _ := syscall.UTF16PtrFromString("runas")
+	params, err := syscall.UTF16PtrFromString(windows.EscapeArg(arg))
+	if err != nil {
+		return err
+	}
+	info := shellExecuteInfo{verb: opPtr, file: exePtr, parameters: params, show: windows.SW_HIDE}
+	info.size = uint32(unsafe.Sizeof(info))
+	info.mask = 0x40 // SEE_MASK_NOCLOSEPROCESS
+	ret, _, callErr := procShellExecuteExW.Call(uintptr(unsafe.Pointer(&info)))
+	if ret == 0 {
+		return fmt.Errorf("需要管理员授权：%w", callErr)
+	}
+	if info.process == 0 {
+		// 某些启动路径不返回进程句柄；此时无法确认结果，保守地视为已提交。
+		return nil
+	}
+	defer windows.CloseHandle(info.process)
+	if _, err := windows.WaitForSingleObject(info.process, windows.INFINITE); err != nil {
+		return err
+	}
+	var code uint32
+	if err := windows.GetExitCodeProcess(info.process, &code); err != nil {
+		return err
+	}
+	if code != 0 {
+		return fmt.Errorf("管理员维护失败（错误码 %d）", code)
+	}
+	return nil
+}
+
 // ShellOpen 用系统默认方式打开文件、安装包或 URL，可触发 UAC 提权。
 func ShellOpen(file, params string) error {
 	filePtr, err := syscall.UTF16PtrFromString(file)

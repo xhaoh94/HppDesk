@@ -22,12 +22,18 @@ type KernelEvent struct {
 	Payload  json.RawMessage `json:"payload"`
 }
 
+// kernelControl 管理无法直接用 exec.Cmd 表达的内核宿主（Windows 提权助手）。
+type kernelControl interface {
+	Stop() error
+}
+
 // Engine 管理 EasyTier 内核进程。
 type Engine struct {
 	mu          sync.Mutex
 	corePath    string
 	cmd         *exec.Cmd
 	job         any // Windows Job Object 句柄；Linux 不占
+	control     kernelControl
 	pid         *uint32
 	startedAt   *uint64
 	profileID   *string
@@ -136,6 +142,9 @@ func (e *Engine) Start(p *Profile) error {
 	if eventStream {
 		args = append(args, "--event-stdout")
 	}
+	if handled, err := e.startPlatformKernel(p, args, eventStream); handled {
+		return err
+	}
 	cmd := exec.Command(corePath, args...)
 	cmd.Dir = dirOf(corePath)
 	prepareCommand(cmd)
@@ -155,6 +164,7 @@ func (e *Engine) Start(p *Profile) error {
 	job := attachKillOnClose(cmd)
 
 	e.mu.Lock()
+	e.control = nil
 	e.cmd = cmd
 	e.job = job
 	pid := uint32(cmd.Process.Pid)
@@ -197,14 +207,20 @@ func (e *Engine) Stop(reason string) {
 		return
 	}
 	e.mu.Lock()
+	control := e.control
 	cmd := e.cmd
 	job := e.job
+	e.control = nil
 	e.cmd = nil
 	e.job = nil
 	e.running = false
 	e.pid = nil
 	e.mu.Unlock()
 
+	if control != nil {
+		_ = control.Stop()
+		return
+	}
 	if cmd == nil || cmd.Process == nil {
 		closeKillOnClose(job)
 		return

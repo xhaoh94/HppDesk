@@ -40,7 +40,7 @@ func TestLoginTaskUpgrade(t *testing.T) {
 		{"忽略大小写", "hppet.exe", "HPPET.EXE", true, false},
 		{"缺少自启参数", "--autostart", "", false, true},
 		{"非本程序参数", "--autostart", "--another-job", false, false},
-		{"缺少管理员权限", "HighestAvailable", "LeastPrivilege", true, true},
+		{"旧版要求最高权限", "LeastPrivilege", "HighestAvailable", true, true},
 		{"未限定登录账号", "<UserId>" + taskTestSID + "</UserId>", "", true, true},
 		{"电池下不启动", "false</DisallowStartIfOnBatteries>", "true</DisallowStartIfOnBatteries>", true, true},
 		{"转为电池后退出", "false</StopIfGoingOnBatteries>", "true</StopIfGoingOnBatteries>", true, true},

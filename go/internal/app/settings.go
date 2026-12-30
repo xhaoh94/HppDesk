@@ -50,24 +50,30 @@ func (a *App) startupSettings() {
 		})
 		divider()
 		if !android {
-			// 管理员权限 / 内核 TUN 权限
-			label := "管理员权限"
-			if runtime.GOOS == "linux" {
-				label = "内核 TUN 权限"
-			}
-			settingRow(iconShieldCheck, label, func() {
-				if elevated {
-					badge("已提权", "ok")
-				} else if runtime.GOOS == "linux" {
-					if corePrepared {
-						badge("已免密", "ok")
-					} else {
-						badge("首次连接授权", "neutral")
-					}
-				} else {
-					btn("以管理员重启", nil, s.Of(btnOutlineStyle, btnSmallStyle)).OnClick(a.relaunchAsAdmin)
+			if runtime.GOOS == "windows" {
+				settingRow(iconShieldCheck, "组网权限", func() {
+					badge("内核按需提权", "neutral")
+				})
+			} else {
+				// 管理员权限 / 内核 TUN 权限
+				label := "管理员权限"
+				if runtime.GOOS == "linux" {
+					label = "内核 TUN 权限"
 				}
-			})
+				settingRow(iconShieldCheck, label, func() {
+					if elevated {
+						badge("已提权", "ok")
+					} else if runtime.GOOS == "linux" {
+						if corePrepared {
+							badge("已免密", "ok")
+						} else {
+							badge("首次连接授权", "neutral")
+						}
+					} else {
+						btn("以管理员重启", nil, s.Of(btnOutlineStyle, btnSmallStyle)).OnClick(a.relaunchAsAdmin)
+					}
+				})
+			}
 			divider()
 			settingRow(iconPower, "开机自启", func() { ui.Switch(a.AutoStart, "") })
 			divider()
