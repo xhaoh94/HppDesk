@@ -70,8 +70,6 @@ type viewer struct {
 	pasteKey              bool
 	change                chan remote.Quality
 	retryNow              chan loginRequest
-	power                 chan string
-	powerAsk              *ui.Signal[string]
 	forceCPU, overflow    atomic.Bool
 }
 
@@ -85,7 +83,7 @@ func newViewer(c remote.Command) *viewer {
 		connected: ui.NewSignal(false), enabled: ui.NewSignal(false), gpu: ui.NewSignal(false), natural: ui.NewSignal(false), fullscreen: ui.NewSignal(false),
 		tools: ui.NewSignal(false), retry: ui.NewSignal(true),
 		unlock: ui.NewSignal[*unlockPrompt](nil), password: ui.NewSignal(""), status: ui.NewSignal(loginPrompt), perf: ui.NewSignal(remote.VideoStats{}), route: ui.NewSignal(c.Route),
-		quality: ui.NewSignal(c.Quality), monitorPos: ui.NewSignal(qualityui.MonitorPosition{}), toolbarPos: ui.NewSignal(qualityui.MonitorPosition{}), input: make(chan []byte, 256), change: make(chan remote.Quality, 1), retryNow: make(chan loginRequest, 1), power: make(chan string, 1), powerAsk: ui.NewSignal("")}
+		quality: ui.NewSignal(c.Quality), monitorPos: ui.NewSignal(qualityui.MonitorPosition{}), toolbarPos: ui.NewSignal(qualityui.MonitorPosition{}), input: make(chan []byte, 256), change: make(chan remote.Quality, 1), retryNow: make(chan loginRequest, 1)}
 }
 
 func runViewer(parent context.Context, c remote.Command, cmds <-chan remote.Command) error {
@@ -361,9 +359,6 @@ func (v *viewer) session(ctx context.Context, login loginRequest) error {
 			if msg.Type == "pong" {
 				continue
 			}
-			if msg.Type == "power-ok" || msg.Type == "power-failed" {
-				continue
-			}
 			if msg.Type == "codec-error" {
 				return fmt.Errorf("被控端 %s 编码失败，请检查 FFmpeg 或更换编码", q.Codec)
 			}
@@ -404,12 +399,6 @@ func (v *viewer) session(ctx context.Context, login loginRequest) error {
 		case q := <-v.change:
 			q.Codec = current.Codec
 			pending = q
-		case action := <-v.power:
-			if answer.Control {
-				if err = put(conn, remote.Message{Type: "power", Power: action}); err != nil {
-					return err
-				}
-			}
 		case p := <-v.input:
 			if answer.Control && !m.send(p) {
 				return errors.New("输入通道已断开")

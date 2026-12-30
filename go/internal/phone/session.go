@@ -68,8 +68,6 @@ type Session struct {
 	Unlock func(ctx context.Context, info remote.LoginInfo) (password []byte, remember bool, ok bool)
 	// DeviceKey 是控制端保存设备偏好的标识，也用于绑定保存的系统密码。
 	DeviceKey string
-	// Power 在已授权的控制会话中请求重启或关机（restart / shutdown）。
-	Power chan string
 }
 
 type codecUnavailableError struct{ codec remote.Codec }
@@ -633,9 +631,6 @@ func (s *Session) play(ctx context.Context, packets <-chan pipe.Packet, in io.Wr
 			if msg.Type == "codec-error" {
 				return fmt.Errorf("被控端 %s 编码失败，请检查 FFmpeg 或更换编码", q.Codec)
 			}
-			if msg.Type == "power-ok" || msg.Type == "power-failed" {
-				continue
-			}
 			if msg.Type == "screens" || msg.Type == "screen-switched" || msg.Type == "virtual-added" || msg.Type == "virtual-updated" || msg.Type == "virtual-removed" || msg.Type == "screen-error" {
 				if s.Displays != nil {
 					s.Displays(msg.Type, msg)
@@ -656,13 +651,6 @@ func (s *Session) play(ctx context.Context, packets <-chan pipe.Packet, in io.Wr
 			continue
 		case <-ack:
 			posted = false
-			continue
-		case action := <-s.Power:
-			if control && (action == "restart" || action == "shutdown") {
-				if err = write(remote.Message{Type: "power", Power: action}); err != nil {
-					return err
-				}
-			}
 			continue
 		case <-keep.C:
 			if w == 0 && time.Since(start) > 12*time.Second {

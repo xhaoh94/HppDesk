@@ -806,23 +806,6 @@ func (h *host) session(ctx context.Context, req request, cmds <-chan remote.Comm
 						}
 					}
 				}
-			case "power":
-				// 重启与关机只在已授权键鼠控制的会话中允许，由被控端的本机
-				// 系统工具执行；先回复再延迟动作，让响应有机会到达控制端。
-				if !control || (msg.Power != "restart" && msg.Power != "shutdown") || !remote.PowerSupported() {
-					_ = put(req.conn, remote.Message{Type: "power-failed"})
-					continue
-				}
-				if put(req.conn, remote.Message{Type: "power-ok"}) != nil {
-					return nil
-				}
-				lockAfter = false
-				action := msg.Power
-				go func() {
-					time.Sleep(600 * time.Millisecond)
-					_ = remote.PowerAction(action)
-				}()
-				return nil
 			case "quality":
 				if !msg.Quality.Valid() || msg.Quality.Codec != req.offer.Quality.Codec || time.Since(change) < 500*time.Millisecond {
 					return errors.New("无效的画质请求")

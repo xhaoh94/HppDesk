@@ -70,7 +70,6 @@ func TestWakeFieldsValidation(t *testing.T) {
 		"无效 IPv4":    {Type: "answer", Wake: []WakeAdapter{{MAC: "AA:BB:CC:DD:EE:FF", IPv4: "999.1.1.1"}}},
 		"请求 MAC 过长":  {Type: "wake", WakeMAC: strings.Repeat("A", 33), WakeIP: "192.168.1.20"},
 		"请求 IPv4 过长": {Type: "wake", WakeMAC: "AA:BB:CC:DD:EE:FF", WakeIP: strings.Repeat("1", 65)},
-		"电源动作过长":     {Type: "power", Power: strings.Repeat("x", 17)},
 	} {
 		if bad.validWake() {
 			t.Fatalf("接受了无效的唤醒字段：%s", name)

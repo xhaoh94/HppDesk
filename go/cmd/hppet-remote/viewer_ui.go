@@ -115,7 +115,6 @@ var (
 	clipGlyph       = loginIcon(`<path d="M8 5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="8" y="2" width="8" height="5" rx="2"/><path d="M8 12h8m-8 4h6"/>`)
 	arrowLeftGlyph  = loginIcon(`<path d="m15 6-6 6 6 6"/>`)
 	arrowRightGlyph = loginIcon(`<path d="m9 6 6 6-6 6"/>`)
-	powerGlyph      = loginIcon(`<path d="M12 3v9"/><path d="M5.6 7.3a8 8 0 1 0 12.8 0"/>`)
 )
 
 func viewerButton(label string, click func()) {
@@ -126,19 +125,7 @@ func (v *viewer) toggleMenu(name string) {
 	if v.menu.Peek() == name {
 		name = ""
 	}
-	if name != "power" {
-		v.powerAsk.Set("")
-	}
 	v.menu.Set(name)
-}
-
-// requestPower 在已授权的会话里请求被控端重启或关机。
-func (v *viewer) requestPower(action string) {
-	v.powerAsk.Set("")
-	select {
-	case v.power <- action:
-	default:
-	}
 }
 
 func viewerClamp(v, lo, hi float32) float32 {
@@ -363,7 +350,6 @@ func (v *viewer) toolbar() {
 					})
 				}
 				ui.Show(v.clipEnabled.Get, func() { menuButton("clip", "剪贴板", clipGlyph) })
-				ui.Show(v.enabled.Get, func() { menuButton("power", "电源", powerGlyph) })
 				ui.Dynamic(func() {
 					label := "原尺寸"
 					if v.natural.Get() {
@@ -388,7 +374,7 @@ func (v *viewer) toolbar() {
 			})
 		})
 		ui.Show(func() bool {
-			return v.tools.Get() && (v.menu.Get() == "screens" || v.menu.Get() == "clip" || v.menu.Get() == "power")
+			return v.tools.Get() && (v.menu.Get() == "screens" || v.menu.Get() == "clip")
 		}, func() {
 			ui.Dynamic(func() {
 				switch v.menu.Get() {
@@ -401,28 +387,6 @@ func (v *viewer) toolbar() {
 							viewerButton("复制到本机", func() { v.clipboard(true, false); v.toggleMenu("") })
 						})
 						ui.Text("Ctrl + C / Ctrl + V  ·  文字或文件（最多 256 MB）").Style(s.TextColor(loginMuted), s.FontSize(11.5))
-					})
-				case "power":
-					ui.Column().Style(viewerPanel, s.Padding(12), s.Gap(9)).Children(func() {
-						ui.Dynamic(func() {
-							if ask := v.powerAsk.Get(); ask != "" {
-								label := "重启"
-								if ask == "shutdown" {
-									label = "关机"
-								}
-								ui.Text("确定要"+label+"被控端电脑吗？").Style(s.TextColor(loginInk), s.FontSize(12.5))
-								ui.Row().Style(s.Gap(8)).Children(func() {
-									viewerButton("取消", func() { v.powerAsk.Set("") })
-									viewerButton("确定"+label, func() { v.requestPower(ask); v.toggleMenu("") })
-								})
-								return
-							}
-							ui.Row().Style(s.Gap(8)).Children(func() {
-								viewerButton("重启电脑", func() { v.powerAsk.Set("restart") })
-								viewerButton("关闭电脑", func() { v.powerAsk.Set("shutdown") })
-							})
-							ui.Text("通过当前已授权的控制会话执行，需要被控端键鼠控制权限。").Style(s.TextColor(loginMuted), s.FontSize(11.5))
-						})
 					})
 				}
 			})

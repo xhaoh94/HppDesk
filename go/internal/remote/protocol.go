@@ -305,8 +305,6 @@ type Message struct {
 	Wake    []WakeAdapter `json:"wake,omitempty"`
 	WakeMAC string        `json:"wakeMac,omitempty"`
 	WakeIP  string        `json:"wakeIp,omitempty"`
-	// Power 是已授权会话请求的电源动作：restart 或 shutdown。
-	Power string `json:"power,omitempty"`
 }
 
 type Reader struct{ *bufio.Reader }
@@ -347,7 +345,7 @@ func (m Message) validLANIPs() bool {
 // validWake 限制中途消息里携带的唤醒字段：answer 最多上报 8 块网卡，
 // 请求字段则必须是规范化前的 MAC 与私有 IPv4。
 func (m Message) validWake() bool {
-	if len(m.Wake) > 8 || len(m.WakeMAC) > 32 || len(m.WakeIP) > 64 || len(m.Power) > 16 {
+	if len(m.Wake) > 8 || len(m.WakeMAC) > 32 || len(m.WakeIP) > 64 {
 		return false
 	}
 	for _, a := range m.Wake {

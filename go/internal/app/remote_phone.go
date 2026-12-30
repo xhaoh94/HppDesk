@@ -84,8 +84,6 @@ type phoneViewer struct {
 	clipStatus                              *ui.Signal[string]
 	qualityOpen                             *ui.Signal[bool]
 	unlock                                  *ui.Signal[*phoneUnlockPrompt]
-	powerAsk                                *ui.Signal[bool]
-	powerKind                               *ui.Signal[string]
 }
 
 func newPhoneViewer(peer remote.Peer, local string, lan remote.LAN) *phoneViewer {
@@ -108,7 +106,7 @@ func newPhoneViewer(peer remote.Peer, local string, lan remote.LAN) *phoneViewer
 		lockAfterSupported: ui.NewSignal(false), privacySupported: ui.NewSignal(false),
 		syncClipboard: ui.NewSignal(true), allowFiles: ui.NewSignal(true),
 		bitmap: ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 1, 1))),
-		unlock: ui.NewSignal[*phoneUnlockPrompt](nil), powerAsk: ui.NewSignal(false), powerKind: ui.NewSignal(""),
+		unlock: ui.NewSignal[*phoneUnlockPrompt](nil),
 	}
 }
 
@@ -215,8 +213,6 @@ func (v *phoneViewer) stop() {
 	v.front = phone.Frame{}
 	v.bitmap = ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 1, 1)))
 	v.unlock.Set(nil)
-	v.powerAsk.Set(false)
-	v.powerKind.Set("")
 }
 
 // lockPhonePortrait 在 Android 主应用（非远控画面）固定竖屏，不允许自动旋转。
@@ -336,7 +332,7 @@ func (a *App) loginPhone(v *phoneViewer) {
 			}
 			session := &phone.Session{Platform: platform, Local: local, Peer: peer, Quality: a.qualityFor(a.remote.deviceKey),
 				Clip: make(chan remote.ClipRequest, 1), Input: make(chan []byte, 1), Urgent: make(chan []byte, 64), Change: make(chan remote.Quality, 1),
-				Prefs: make(chan phone.Prefs, 4), DeviceKey: a.remote.deviceKey, Power: make(chan string, 1),
+				Prefs: make(chan phone.Prefs, 4), DeviceKey: a.remote.deviceKey,
 				DisplayRequests: make(chan remote.Message, 4)}
 			session.Privacy, session.LockAfter, session.AllowFiles = v.privacyScreen.Peek(), v.lockAfter.Peek(), v.allowFiles.Peek()
 			ctx, cancel := context.WithCancel(context.Background())
@@ -582,25 +578,6 @@ func (a *App) phoneViewerPage(v *phoneViewer) {
 					backdrop.Style(s.Background(phoneScrim))
 					panel.Style(s.Padding(0), s.Background(s.RGBA(0, 0, 0, 0)), s.Align(s.Center), s.Justify(s.Center))
 					a.phoneVirtualDesktopPanel(v)
-				})
-			})
-			ui.Dialog(v.powerAsk, func(panel ui.Element) {
-				c := ui.Current()
-				width := dialogWidthFor(c, 360)
-				kind := v.powerKind.Peek()
-				label := "重启"
-				if kind == "shutdown" {
-					label = "关机"
-				}
-				panel.Style(s.Of(styleDialogPanel, s.Width(width), s.MaxWidth(width), s.Gap(10)))
-				ui.Text("确定要" + label + "被控电脑吗？").Style(s.Of(s.FontSize(16), s.FontWeight(s.Bold)))
-				ui.Text("将立即执行，当前远程会话会被断开。").Style(s.Of(s.FontSize(13), s.TextColor(cDim)))
-				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Justify(s.End), s.PaddingTop(8)).Children(func() {
-					btn("取消", nil, btnGhostStyle).OnClick(func() { v.powerAsk.Set(false) })
-					btn("确定"+label, nil, btnDangerStyle).OnClick(func() {
-						v.powerAsk.Set(false)
-						v.requestPower(kind)
-					})
 				})
 			})
 			ui.Show(v.keyboard.Get, func() { v.textBar() })
@@ -1307,30 +1284,6 @@ func (a *App) phoneMorePanel(v *phoneViewer) {
 		}, func() bool { return v.control.Get() && v.clipAllowed })
 		phoneSwitchRow("允许传输文件", "允许剪贴板传输文件", iconDownload, v.allowFiles, v.sendPrefs,
 			func() bool { return v.control.Get() && v.clipAllowed })
-		ui.Dynamic(func() {
-			if !v.control.Get() || v.session == nil {
-				return
-			}
-			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.MarginTop(2), s.Background(phonePanelBorder))
-			ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-				phonePanelSmallButton("重启电脑", func() {
-					v.powerKind.Set("restart")
-					v.powerAsk.Set(true)
-				})
-				phonePanelSmallButton("关闭电脑", func() {
-					v.powerKind.Set("shutdown")
-					v.powerAsk.Set(true)
-				})
-			})
-		})
-	})
-}
-
-func phonePanelSmallButton(label string, click func()) {
-	ui.ButtonBase().Label(label).Style(s.Grow(1), s.Height(42), s.Radius(11), s.Align(s.Center), s.Justify(s.Center),
-		s.Cursor(s.CursorPointer), s.Background(phoneCardBg), s.BorderWidth(1), s.BorderColor(phoneCardBorder),
-		s.TextColor(phoneInk), s.Hover(s.Background(phoneAccentSoft)), s.Pressed(s.Background(phoneAccentSoft), s.Opacity(.7))).OnClick(click).Children(func() {
-		ui.Text(label).Style(s.FontSize(12.5), s.FontWeight(s.Medium), s.TextColor(phoneInk), s.MaxLines(1))
 	})
 }
 
@@ -1378,17 +1331,6 @@ func (v *phoneViewer) sendPrefs() {
 	default:
 	}
 	v.session.Prefs <- prefs
-}
-
-// requestPower 在当前已授权的手机远控会话里请求重启或关机。
-func (v *phoneViewer) requestPower(action string) {
-	if action != "restart" && action != "shutdown" || !v.control.Peek() || v.session == nil || v.session.Power == nil {
-		return
-	}
-	select {
-	case v.session.Power <- action:
-	default:
-	}
 }
 
 // phoneOrientationPanel 是“旋转”按钮弹出的方向设置页，高度与画质面板一致。
