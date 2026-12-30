@@ -322,7 +322,7 @@ func (a *App) updateCard(stage int, info *core.AppUpdate, progress int, updateEr
 		} else if runtime.GOOS == "windows" {
 			status = "更新包已下载，点击「安装更新」运行安装程序"
 		} else {
-			status = "更新包已下载，点击「安装更新」替换当前 AppImage"
+			status = "更新包已下载，点击「安装更新」安装新版本"
 		}
 	case UpdatePermission:
 		status = "需要允许 hppdesk 安装未知应用"

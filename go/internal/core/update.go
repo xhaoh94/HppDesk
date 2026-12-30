@@ -46,17 +46,27 @@ type AppUpdate struct {
 const (
 	appImageFlavorEnv  = "HPPET_APPIMAGE_FLAVOR"
 	appImageFlavorLite = "lite"
+	desktopFlavorTar   = "tar"
 )
 
-func appImageFlavor() string {
+func desktopUpdateFlavor() string {
 	if runtime.GOOS != "linux" {
 		return ""
 	}
-	return strings.TrimSpace(os.Getenv(appImageFlavorEnv))
+	if flavor := strings.TrimSpace(os.Getenv(appImageFlavorEnv)); flavor == appImageFlavorLite {
+		return appImageFlavorLite
+	}
+	if os.Getenv("APPIMAGE") != "" {
+		return ""
+	}
+	if _, ok := tarInstallExecutable(); ok {
+		return desktopFlavorTar
+	}
+	return ""
 }
 
 func desktopPlatformKey() (string, error) {
-	return desktopPlatformKeyFor(runtime.GOOS, runtime.GOARCH, appImageFlavor())
+	return desktopPlatformKeyFor(runtime.GOOS, runtime.GOARCH, desktopUpdateFlavor())
 }
 
 func desktopPlatformKeyFor(goos, goarch, flavor string) (string, error) {
@@ -64,10 +74,14 @@ func desktopPlatformKeyFor(goos, goarch, flavor string) (string, error) {
 	case "windows/amd64":
 		return "windows-x86_64", nil
 	case "linux/amd64":
-		if flavor == appImageFlavorLite {
+		switch flavor {
+		case appImageFlavorLite:
 			return "linux-x86_64-lite", nil
+		case desktopFlavorTar:
+			return "linux-x86_64-tar", nil
+		default:
+			return "linux-x86_64", nil
 		}
-		return "linux-x86_64", nil
 	default:
 		return "", fmt.Errorf("当前平台（%s-%s）暂不支持自动更新", goos, goarch)
 	}
@@ -184,15 +198,20 @@ func CheckUpdate(currentVersion string) (*AppUpdate, error) {
 
 // DesktopPackageName 是更新安装包文件名。
 func DesktopPackageName(version string) string {
-	return desktopPackageNameFor(runtime.GOOS, version, appImageFlavor())
+	return desktopPackageNameFor(runtime.GOOS, version, desktopUpdateFlavor())
 }
 
 func desktopPackageNameFor(goos, version, flavor string) string {
 	if goos == "windows" {
 		return fmt.Sprintf("hppet-%s-setup.exe", version)
 	}
-	if goos == "linux" && flavor == appImageFlavorLite {
-		return fmt.Sprintf("hppet-%s-linux-x86_64-lite.AppImage", version)
+	if goos == "linux" {
+		switch flavor {
+		case appImageFlavorLite:
+			return fmt.Sprintf("hppet-%s-linux-x86_64-lite.AppImage", version)
+		case desktopFlavorTar:
+			return fmt.Sprintf("hppet-%s-linux-amd64.tar.gz", version)
+		}
 	}
 	return fmt.Sprintf("hppet-%s.AppImage", version)
 }
@@ -329,7 +348,7 @@ func DownloadUpdate(dataDir string, info *AppUpdate, progress func(done, total i
 	return dest, nil
 }
 
-// InstallDesktopUpdate 启动系统安装程序或替换 AppImage。
+// InstallDesktopUpdate 启动系统安装程序、替换 AppImage 或替换 install.sh 安装目录。
 func InstallDesktopUpdate(dataDir, version string) (string, error) {
 	src := filepath.Join(DesktopUpdateDir(dataDir), DesktopPackageName(version))
 	if !fileExists(src) {
@@ -341,9 +360,12 @@ func InstallDesktopUpdate(dataDir, version string) (string, error) {
 		}
 		return src, nil
 	}
+	if runtime.GOOS == "linux" && desktopUpdateFlavor() == desktopFlavorTar {
+		return installTarDesktopUpdate(src)
+	}
 	target := os.Getenv("APPIMAGE")
 	if target == "" || !fileExists(target) {
-		return "", fmt.Errorf("当前不是以 AppImage 方式运行，无法自动安装")
+		return "", fmt.Errorf("当前不是以 AppImage 或 install.sh 方式安装的版本，无法自动安装")
 	}
 	staging := target + ".new"
 	backup := target + ".bak"
@@ -375,7 +397,14 @@ func RestartDesktopApp() error {
 	}
 	target := os.Getenv("APPIMAGE")
 	if target == "" {
-		return fmt.Errorf("当前不是以 AppImage 方式运行，无法自动重启")
+		if exe, ok := tarInstallExecutable(); ok {
+			cmd := exec.Command(exe)
+			cmd.Stdin = nil
+			cmd.Stdout = nil
+			cmd.Stderr = nil
+			return cmd.Start()
+		}
+		return fmt.Errorf("当前不是以 AppImage 或 install.sh 方式安装的版本，无法自动重启")
 	}
 	cmd := exec.Command(target)
 	cmd.Stdin = nil

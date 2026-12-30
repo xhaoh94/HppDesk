@@ -367,9 +367,10 @@ jobs:
           test ! -e "$lite_root/usr/lib"
           test ! -e "$lite_root/usr/libexec/hppet"
 
-      - name: Sign AppImage
+      - name: Sign Linux packages
         if: ${{ inputs.signed }}
         env:
+          VERSION: ${{ needs.validate.outputs.version }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
@@ -383,6 +384,8 @@ jobs:
           test -s release-assets/hppet-linux-x86_64.AppImage.sig
           tauri signer sign -k "$TAURI_SIGNING_PRIVATE_KEY" -p "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" release-assets/hppet-linux-x86_64-lite.AppImage
           test -s release-assets/hppet-linux-x86_64-lite.AppImage.sig
+          tauri signer sign -k "$TAURI_SIGNING_PRIVATE_KEY" -p "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" "release-assets/hppet-${VERSION}-linux-amd64.tar.gz"
+          test -s "release-assets/hppet-${VERSION}-linux-amd64.tar.gz.sig"
 
       - name: List Linux assets
         run: |
@@ -631,7 +634,7 @@ jobs:
           set -euo pipefail
           TAG="app-v${VERSION}"
           mkdir -p sigs
-          gh release download "$TAG" -p "hppet-setup-${VERSION}-amd64.exe.sig" -p "hppet-linux-x86_64.AppImage.sig" -p "hppet-linux-x86_64-lite.AppImage.sig" -D sigs
+          gh release download "$TAG" -p "hppet-setup-${VERSION}-amd64.exe.sig" -p "hppet-linux-x86_64.AppImage.sig" -p "hppet-linux-x86_64-lite.AppImage.sig" -p "hppet-${VERSION}-linux-amd64.tar.gz.sig" -D sigs
           node - <<'NODE'
           const fs = require("fs");
           const version = process.env.VERSION;
@@ -657,6 +660,12 @@ jobs:
                   .readFileSync("sigs/hppet-linux-x86_64-lite.AppImage.sig", "utf8")
                   .trim(),
                 url: `https://github.com/xhaoh94/HppDesk/releases/download/app-v${version}/hppet-linux-x86_64-lite.AppImage`,
+              },
+              "linux-x86_64-tar": {
+                signature: fs
+                  .readFileSync(`sigs/hppet-${version}-linux-amd64.tar.gz.sig`, "utf8")
+                  .trim(),
+                url: `https://github.com/xhaoh94/HppDesk/releases/download/app-v${version}/hppet-${version}-linux-amd64.tar.gz`,
               },
             },
           };
@@ -703,7 +712,7 @@ jobs:
           ## 构建完成
 
           - Windows x64：NSIS 安装包 `hppet-setup-<version>-amd64.exe`（含 minisign `.sig`）
-          - Linux x64：完整版 AppImage `hppet-linux-x86_64.AppImage`（内置 `libx264` 与最小 `ffmpeg`）与系统依赖版 `hppet-linux-x86_64-lite.AppImage`（均含 minisign `.sig`，lite 走 `linux-x86_64-lite` 更新通道），另附 tar.gz + `install.sh` + `PKGBUILD`（附图标）
+          - Linux x64：完整版 AppImage `hppet-linux-x86_64.AppImage`（内置 `libx264` 与最小 `ffmpeg`）、系统依赖版 `hppet-linux-x86_64-lite.AppImage` 与 tar.gz `hppet-<version>-linux-amd64.tar.gz`（均含 minisign `.sig`，分别走 `linux-x86_64`、`linux-x86_64-lite`、`linux-x86_64-tar` 更新通道），另附 `install.sh`、`PKGBUILD`（附图标）
           - Android：arm64-v8a + x86_64 APK
 
           勾选 release 时，产物已直接上传到 GitHub Release，并生成 `latest.json`

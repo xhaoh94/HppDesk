@@ -13,6 +13,7 @@ func TestDesktopPlatformKeyFor(t *testing.T) {
 		{"linux", "amd64", "", "linux-x86_64", false},
 		{"linux", "amd64", "full", "linux-x86_64", false},
 		{"linux", "amd64", appImageFlavorLite, "linux-x86_64-lite", false},
+		{"linux", "amd64", desktopFlavorTar, "linux-x86_64-tar", false},
 		{"linux", "arm64", "", "", true},
 		{"darwin", "amd64", "", "", true},
 	}
@@ -43,6 +44,7 @@ func TestDesktopPackageNameFor(t *testing.T) {
 		{"linux", "", "hppet-0.3.1.AppImage"},
 		{"linux", "full", "hppet-0.3.1.AppImage"},
 		{"linux", appImageFlavorLite, "hppet-0.3.1-linux-x86_64-lite.AppImage"},
+		{"linux", desktopFlavorTar, "hppet-0.3.1-linux-amd64.tar.gz"},
 	}
 	for _, tc := range cases {
 		if got := desktopPackageNameFor(tc.goos, "0.3.1", tc.flavor); got != tc.want {
@@ -51,7 +53,7 @@ func TestDesktopPackageNameFor(t *testing.T) {
 	}
 }
 
-func TestParseDesktopManifestSelectsLiteEntry(t *testing.T) {
+func TestParseDesktopManifestSelectsChannelEntry(t *testing.T) {
 	manifest := `{
 		"version": "0.3.1",
 		"notes": "test",
@@ -64,6 +66,10 @@ func TestParseDesktopManifestSelectsLiteEntry(t *testing.T) {
 			"linux-x86_64-lite": {
 				"signature": "lite-sig",
 				"url": "https://github.com/xhaoh94/HppDesk/releases/download/app-v0.3.1/hppet-linux-x86_64-lite.AppImage"
+			},
+			"linux-x86_64-tar": {
+				"signature": "tar-sig",
+				"url": "https://github.com/xhaoh94/HppDesk/releases/download/app-v0.3.1/hppet-0.3.1-linux-amd64.tar.gz"
 			}
 		}
 	}`
@@ -80,5 +86,12 @@ func TestParseDesktopManifestSelectsLiteEntry(t *testing.T) {
 	}
 	if lite.AssetName != "hppet-linux-x86_64-lite.AppImage" || lite.Signature != "lite-sig" {
 		t.Errorf("lite 条目选择错误：%+v", lite)
+	}
+	tarInfo, err := parseDesktopManifest(manifest, "0.3.0", "linux-x86_64-tar")
+	if err != nil {
+		t.Fatalf("解析 tar 清单失败：%v", err)
+	}
+	if tarInfo.AssetName != "hppet-0.3.1-linux-amd64.tar.gz" || tarInfo.Signature != "tar-sig" {
+		t.Errorf("tar 条目选择错误：%+v", tarInfo)
 	}
 }
