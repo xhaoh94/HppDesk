@@ -32,6 +32,8 @@ func TestFilesViewerLayout(t *testing.T) {
 	})
 	v.selected.Set(map[string]bool{"/home/user/docs": true})
 	v.summary.Set("已选 1 项，共 2 个文件 / 1.2 MB")
+	v.remoteSelected.Set(map[string]bool{"/home/user/下载/子目录": true})
+	v.remoteSummary.Set("已选 1 项，共 2 个文件 / 1.5 MB")
 	v.remotePath.Set("/home/user/下载")
 	v.remoteParent.Set("/home/user")
 	v.remoteEntries.Set([]ftEntry{
@@ -44,13 +46,15 @@ func TestFilesViewerLayout(t *testing.T) {
 	}})
 	v.toast.Set("")
 	tt.Frame()
-	for _, text := range []string{"本机", "远程电脑", "上级目录", "刷新本机目录", "新建远程文件夹", "传输到右侧目录", "清空选择", "docs", "报告 数据.bin", "子目录", "旧文件.txt", "传输 2 个文件 · 上传中", "625.0 KB / 1.2 MB", "500.0 KB/s"} {
+	for _, text := range []string{"本机", "远程电脑", "上级目录", "刷新本机目录", "新建远程文件夹", "传输到右侧目录", "下载到左侧目录", "清空本机选择", "清空远程选择", "docs", "报告 数据.bin", "子目录", "旧文件.txt", "选择远程 子目录", "选择远程 旧文件.txt", "传输 2 个文件 · 上传中", "625.0 KB / 1.2 MB", "500.0 KB/s", "本机：已选 1 项，共 2 个文件 / 1.2 MB", "远程：已选 1 项，共 2 个文件 / 1.5 MB"} {
 		if !tt.HasText(text) {
 			t.Fatalf("文件窗口缺少 %q: %v", text, tt.Texts())
 		}
 	}
-	if btn, ok := tt.Find("传输到右侧目录"); !ok || btn.X < 0 || btn.X+btn.W > 1120 || btn.Y+btn.H > 720 {
-		t.Fatalf("传输按钮超出窗口: %+v %v", btn, ok)
+	for _, label := range []string{"传输到右侧目录", "下载到左侧目录"} {
+		if btn, ok := tt.Find(label); !ok || btn.X < 0 || btn.X+btn.W > 1120 || btn.Y+btn.H > 720 {
+			t.Fatalf("按钮 %q 超出窗口: %+v %v", label, btn, ok)
+		}
 	}
 
 	v.conflict.Set(&ftConflict{
@@ -79,6 +83,37 @@ func TestFilesViewerLayout(t *testing.T) {
 	for _, text := range []string{"远程存在同名文件夹", "合并目录", "重命名", "跳过"} {
 		if !tt.HasText(text) {
 			t.Fatalf("文件夹冲突弹窗缺少 %q: %v", text, tt.Texts())
+		}
+	}
+	v.conflict.Set(&ftConflict{
+		Kind: "folder", Name: "资料", Detail: "本机目录已存在同名文件夹，可合并目录、重命名后下载或跳过", ExistingDir: true, AtLocal: true,
+		Choice: make(chan string, 1),
+	})
+	tt.Frame()
+	for _, text := range []string{"本机存在同名文件夹", "合并目录", "重命名", "跳过"} {
+		if !tt.HasText(text) {
+			t.Fatalf("本机下载冲突弹窗缺少 %q: %v", text, tt.Texts())
+		}
+	}
+
+	// 最小窗口宽度下，双向操作栏仍应完整可用。
+	v2 := newFileViewer(remote.Command{Target: remote.Peer{Name: "archlinux", IP: "192.168.1.20"}, Route: "直连"})
+	v2.connected.Set(true)
+	v2.localPath.Set("/home/user")
+	v2.remotePath.Set("/home/user/下载")
+	v2.localEntries.Set([]ftEntry{{Name: "a.txt", Path: "/home/user/a.txt", Size: 10}})
+	v2.remoteEntries.Set([]ftEntry{{Name: "b.txt", Path: "/home/user/下载/b.txt", Size: 20}})
+	v2.selected.Set(map[string]bool{"/home/user/a.txt": true})
+	v2.remoteSelected.Set(map[string]bool{"/home/user/下载/b.txt": true})
+	v2.summary.Set("已选 1 项，共 1 个文件 / 10 B")
+	v2.remoteSummary.Set("已选 1 项，共 1 个文件 / 20 B")
+	tt2 := ui.NewTester(v2.view, 900, 600)
+	defer tt2.Close()
+	tt2.Frame()
+	for _, label := range []string{"清空本机选择", "清空远程选择", "传输到右侧目录", "下载到左侧目录"} {
+		btn, ok := tt2.Find(label)
+		if !ok || btn.X < 0 || btn.Y < 0 || btn.X+btn.W > 900 || btn.Y+btn.H > 600 {
+			t.Fatalf("最小宽度下按钮 %q 超出窗口: %+v %v", label, btn, ok)
 		}
 	}
 }

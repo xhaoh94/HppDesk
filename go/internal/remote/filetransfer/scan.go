@@ -142,6 +142,102 @@ func ScanSelection(paths []string) (Plan, error) {
 	return plan, nil
 }
 
+var errScanTooLarge = errors.New("文件夹内项目过多，无法一次传输")
+
+// ScanRemote builds a recursive manifest for one selected remote path. The
+// returned Rel values are relative to Manifest.Dir and start with Manifest.Base.
+// Symbolic links and special files are skipped; unreadable entries are recorded
+// in Errors without aborting the rest of the folder.
+func ScanRemote(path string) (Manifest, error) {
+	path = filepath.Clean(strings.TrimSpace(path))
+	if path == "" || path == "." || !filepath.IsAbs(path) {
+		return Manifest{}, errors.New("远程路径无效")
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return Manifest{}, friendlyPathError(err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 || (!info.Mode().IsRegular() && !info.IsDir()) {
+		return Manifest{}, errors.New("不支持下载符号链接或特殊文件")
+	}
+	base := filepath.Base(path)
+	if !ValidComponent(base) {
+		return Manifest{}, errors.New("文件名包含不支持的字符")
+	}
+	m := Manifest{Dir: filepath.Dir(path), Base: base}
+	if info.Mode().IsRegular() {
+		m.Files = []ManifestFile{{Rel: base, Size: info.Size(), ModTime: info.ModTime().Unix()}}
+		return m, nil
+	}
+	m.IsDir = true
+	m.Dirs = []string{base}
+	entryCount := 0
+	relBytes := len(base)
+	addError := func(text string) {
+		if len(m.Errors) < maxScanErrorItems {
+			m.Errors = append(m.Errors, text)
+		}
+	}
+	root := path
+	err = filepath.WalkDir(root, func(current string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			text := current + ": " + friendlyPathError(walkErr).Error()
+			if d != nil && d.IsDir() {
+				addError(text)
+				return filepath.SkipDir
+			}
+			addError(text)
+			return nil
+		}
+		if current == root {
+			return nil
+		}
+		relWithin, relErr := filepath.Rel(root, current)
+		if relErr != nil || relWithin == "." || relWithin == ".." || strings.HasPrefix(relWithin, ".."+string(filepath.Separator)) {
+			return nil
+		}
+		rel := base + "/" + filepath.ToSlash(relWithin)
+		if _, err := ValidateRel(rel); err != nil {
+			addError(current + ": " + err.Error())
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		entryCount++
+		relBytes += len(rel)
+		if entryCount > maxScanEntries || relBytes > maxScanRelBytes {
+			return errScanTooLarge
+		}
+		if d.Type()&os.ModeSymlink != 0 {
+			m.SkippedLinks++
+			return nil
+		}
+		if d.IsDir() {
+			m.Dirs = append(m.Dirs, rel)
+			return nil
+		}
+		fileInfo, err := d.Info()
+		if err != nil {
+			addError(current + ": " + friendlyPathError(err).Error())
+			return nil
+		}
+		if !fileInfo.Mode().IsRegular() {
+			m.SkippedLinks++
+			return nil
+		}
+		m.Files = append(m.Files, ManifestFile{Rel: rel, Size: fileInfo.Size(), ModTime: fileInfo.ModTime().Unix()})
+		return nil
+	})
+	if err != nil {
+		if errors.Is(err, errScanTooLarge) {
+			return Manifest{}, errScanTooLarge
+		}
+		return Manifest{}, err
+	}
+	return m, nil
+}
+
 // RemapRel replaces the leading selected-root name with newRoot when a remote
 // folder name conflict is resolved by renaming the folder.
 func RemapRel(rel, oldRoot, newRoot string) string {

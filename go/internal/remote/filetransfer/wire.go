@@ -15,12 +15,19 @@ import (
 )
 
 const (
-	// ChunkSize is the maximum file payload carried by one data frame.
+	// ChunkSize is the maximum file payload carried by one upload data frame.
 	ChunkSize = 64 << 10
+	// DownloadChunkSize is the payload requested per download round trip.
+	// A larger chunk keeps remote downloads fast on high-latency links while a
+	// pull-style protocol keeps per-file cancellation simple and reliable.
+	DownloadChunkSize = 1 << 20
 
-	maxFrameSize = 1 << 20
-	maxRelPath   = 4096
-	maxEntries   = 2000
+	maxFrameSize      = 4 << 20
+	maxRelPath        = 4096
+	maxEntries        = 2000
+	maxScanEntries    = 20000
+	maxScanRelBytes   = 1 << 20
+	maxScanErrorItems = 20
 )
 
 const (
@@ -55,6 +62,7 @@ type Request struct {
 	Name     string `json:"name,omitempty"`
 	Conflict string `json:"conflict,omitempty"`
 	ID       uint32 `json:"id,omitempty"`
+	Offset   uint64 `json:"offset,omitempty"`
 	Size     int64  `json:"size,omitempty"`
 	ModTime  int64  `json:"modTime,omitempty"`
 	SHA256   string `json:"sha256,omitempty"`
@@ -78,6 +86,31 @@ type Response struct {
 	ID          uint32     `json:"id,omitempty"`
 	FinalPath   string     `json:"finalPath,omitempty"`
 	FinalName   string     `json:"finalName,omitempty"`
+	Size        int64      `json:"size,omitempty"`
+	ModTime     int64      `json:"modTime,omitempty"`
+	SHA256      string     `json:"sha256,omitempty"`
+	Manifest    *Manifest  `json:"manifest,omitempty"`
+}
+
+// ManifestFile is one regular file discovered below a selected remote path.
+// Rel is slash-separated and starts with the selected root name.
+type ManifestFile struct {
+	Rel     string `json:"rel"`
+	Size    int64  `json:"size"`
+	ModTime int64  `json:"modTime,omitempty"`
+}
+
+// Manifest describes a recursively scanned remote file or folder. Dir is the
+// absolute parent directory of the selected root and Rel values are validated
+// slash-separated paths below Dir.
+type Manifest struct {
+	Dir          string         `json:"dir"`
+	Base         string         `json:"base"`
+	IsDir        bool           `json:"isDir,omitempty"`
+	Files        []ManifestFile `json:"files,omitempty"`
+	Dirs         []string       `json:"dirs,omitempty"`
+	SkippedLinks int            `json:"skippedLinks,omitempty"`
+	Errors       []string       `json:"errors,omitempty"`
 }
 
 // TransportError marks a connection or framing failure that invalidates the
@@ -207,7 +240,7 @@ func (c *Conn) ReadResponse() (Response, error) {
 }
 
 func (c *Conn) WriteData(id uint32, offset uint64, data []byte) error {
-	if len(data) == 0 || len(data) > ChunkSize {
+	if len(data) == 0 || len(data) > DownloadChunkSize {
 		return errors.New("文件数据块长度无效")
 	}
 	body := make([]byte, 12+len(data))

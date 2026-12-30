@@ -58,6 +58,7 @@ type ftConflict struct {
 	Name        string
 	Detail      string
 	ExistingDir bool
+	AtLocal     bool // true when the conflict is at the local download destination
 	Remember    *ui.Signal[bool]
 	Choice      chan string
 }
@@ -83,6 +84,8 @@ type fileViewer struct {
 	remoteParent    *ui.Signal[string]
 	remoteLocations *ui.Signal[[]ftLocation]
 	remoteEntries   *ui.Signal[[]ftEntry]
+	remoteSelected  *ui.Signal[map[string]bool]
+	remoteSummary   *ui.Signal[string]
 	remoteLoading   *ui.Signal[bool]
 	platform        *ui.Signal[string]
 
@@ -93,12 +96,13 @@ type fileViewer struct {
 	newDirName   *ui.Signal[string]
 	toast        *ui.Signal[string]
 
-	loginCh   chan []byte
-	scanSeq   atomic.Uint64
-	remoteSeq atomic.Uint64
-	sessionID atomic.Uint64
-	canceling atomic.Bool
-	cancelCh  chan struct{}
+	loginCh       chan []byte
+	scanSeq       atomic.Uint64
+	remoteScanSeq atomic.Uint64
+	remoteSeq     atomic.Uint64
+	sessionID     atomic.Uint64
+	canceling     atomic.Bool
+	cancelCh      chan struct{}
 
 	rpcMu  sync.Mutex
 	mu     sync.Mutex
@@ -122,6 +126,7 @@ func newFileViewer(c remote.Command) *fileViewer {
 		localPath: ui.NewSignal(""), localParent: ui.NewSignal(""), localLocations: newFTSliceSignal[ftLocation](nil), localEntries: newFTSliceSignal[ftEntry](nil),
 		selected: newFTMapSignal(map[string]bool{}), summary: ui.NewSignal("未选择文件"),
 		remotePath: ui.NewSignal(""), remoteParent: ui.NewSignal(""), remoteLocations: newFTSliceSignal[ftLocation](nil), remoteEntries: newFTSliceSignal[ftEntry](nil),
+		remoteSelected: newFTMapSignal(map[string]bool{}), remoteSummary: ui.NewSignal("未选择远程文件"),
 		remoteLoading: ui.NewSignal(false), platform: ui.NewSignal(""),
 		tasks: newFTSliceSignal([]ftTask{}), transferring: ui.NewSignal(false), conflict: ui.NewSignal[*ftConflict](nil),
 		newDirOpen: ui.NewSignal(false), newDirName: ui.NewSignal(""), toast: ui.NewSignal(""),
@@ -269,6 +274,9 @@ func (v *fileViewer) connect(ctx context.Context) {
 			v.transferring.Set(false)
 			v.canceling.Store(false)
 			v.remoteLoading.Set(false)
+			v.remoteSelected.Set(map[string]bool{})
+			v.remoteSummary.Set("未选择远程文件")
+			v.remoteScanSeq.Add(1)
 			v.abortConflict()
 			v.newDirOpen.Set(false)
 			select {
@@ -593,6 +601,110 @@ func (v *fileViewer) refreshSummary() {
 	}()
 }
 
+func (v *fileViewer) remoteSelectedPaths() []string {
+	sel := v.remoteSelected.Peek()
+	out := make([]string, 0, len(sel))
+	for p, on := range sel {
+		if on {
+			out = append(out, p)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func (v *fileViewer) isRemoteSelected(path string) bool {
+	return v.remoteSelected.Get()[path]
+}
+
+func (v *fileViewer) toggleRemoteSelect(path string) {
+	if v.transferring.Peek() {
+		return
+	}
+	sel := mapsCloneBool(v.remoteSelected.Peek())
+	if sel[path] {
+		delete(sel, path)
+	} else {
+		sel[path] = true
+	}
+	v.remoteSelected.Set(sel)
+	v.refreshRemoteSummary()
+}
+
+func (v *fileViewer) clearRemoteSelection() {
+	if v.transferring.Peek() {
+		return
+	}
+	v.remoteSelected.Set(map[string]bool{})
+	v.remoteScanSeq.Add(1)
+	v.remoteSummary.Set("未选择远程文件")
+}
+
+func (v *fileViewer) refreshRemoteSummary() {
+	paths := v.remoteSelectedPaths()
+	seq := v.remoteScanSeq.Add(1)
+	if len(paths) == 0 {
+		v.remoteSummary.Set("未选择远程文件")
+		return
+	}
+	v.remoteSummary.Set("正在统计已选文件…")
+	sid := v.sessionID.Load()
+	go func() {
+		var files int
+		var size int64
+		skipped, errorItems, failedScans := 0, 0, 0
+		firstErr := ""
+		for _, p := range paths {
+			if seq != v.remoteScanSeq.Load() {
+				return
+			}
+			resp, err := v.call(func(c *filetransfer.Client) (filetransfer.Response, error) { return c.Scan(p) })
+			if err != nil {
+				var re *filetransfer.RemoteError
+				if errors.As(err, &re) {
+					failedScans++
+					if firstErr == "" {
+						firstErr = re.Msg
+					}
+					continue
+				}
+				v.callFailure(err, sid)
+				return
+			}
+			if resp.Manifest == nil {
+				failedScans++
+				continue
+			}
+			files += len(resp.Manifest.Files)
+			for _, f := range resp.Manifest.Files {
+				size += f.Size
+			}
+			skipped += resp.Manifest.SkippedLinks
+			errorItems += len(resp.Manifest.Errors)
+		}
+		text := ""
+		if failedScans > 0 && files == 0 && skipped == 0 && errorItems == 0 {
+			text = "无法读取所选远程项目"
+			if firstErr != "" {
+				text = firstErr
+			}
+		} else {
+			text = fmt.Sprintf("已选 %d 项，共 %d 个文件 / %s", len(paths), files, formatSize(size))
+			if skipped > 0 {
+				text += fmt.Sprintf("，跳过 %d 个链接或特殊文件", skipped)
+			}
+			if bad := errorItems + failedScans; bad > 0 {
+				text += fmt.Sprintf("，%d 项无法读取", bad)
+			}
+		}
+		v.post(func() {
+			if seq == v.remoteScanSeq.Load() {
+				v.remoteSummary.Set(text)
+			}
+		})
+	}()
+}
+
 func (v *fileViewer) requestCancel() {
 	if !v.transferring.Peek() {
 		return
@@ -668,9 +780,58 @@ func (v *fileViewer) startUpload() {
 	go v.uploadBatch(v.ctx, target, paths, idx, remoteEntries)
 }
 
+func (v *fileViewer) startDownload() {
+	if !v.connected.Peek() || v.transferring.Peek() {
+		return
+	}
+	target := v.localPath.Peek()
+	if target == "" {
+		v.setToast("请先在左侧选择本机目标目录")
+		return
+	}
+	paths := v.remoteSelectedPaths()
+	if len(paths) == 0 {
+		v.setToast("请先在右侧选择要下载的文件或文件夹")
+		return
+	}
+	v.canceling.Store(false)
+	select {
+	case <-v.cancelCh:
+	default:
+	}
+	v.transferring.Set(true)
+	idx := len(v.tasks.Peek())
+	list := slices.Clone(v.tasks.Peek())
+	list = append(list, ftTask{Name: "正在统计已选文件…", Status: "准备中", Active: true})
+	v.tasks.Set(list)
+	localEntries := slices.Clone(v.localEntries.Peek())
+	go v.downloadBatch(v.ctx, target, paths, idx, localEntries)
+}
+
 type ftMappedFile struct {
 	spec filetransfer.FileSpec
 	rel  string
+}
+
+type ftMappedDownload struct {
+	manifestDir string
+	remoteRel   string
+	localRel    string
+	size        int64
+	modTime     int64
+}
+
+func uniqueLocalFolderName(target, base string, names map[string]bool) string {
+	for i := 1; i < 10000; i++ {
+		name := fmt.Sprintf("%s (%d)", base, i)
+		if names[name] {
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(target, name)); errors.Is(err, os.ErrNotExist) {
+			return name
+		}
+	}
+	return uniqueFolderName(base, names)
 }
 
 func uniqueFolderName(base string, names map[string]bool) string {
@@ -1059,5 +1220,335 @@ func (v *fileViewer) uploadBatch(ctx context.Context, target string, selected []
 		v.setToast(fmt.Sprintf("传输完成：成功 %d 个，失败 %d 个", filesDone, failed))
 	} else {
 		v.setToast(fmt.Sprintf("传输完成：成功 %d 个", filesDone))
+	}
+}
+
+func (v *fileViewer) downloadBatch(ctx context.Context, localTarget string, selected []string, idx int, localEntries []ftEntry) {
+	sid := v.sessionID.Load()
+	localNames := map[string]bool{}
+	for _, e := range localEntries {
+		localNames[e.Name] = true
+	}
+	type downloadRoot struct {
+		selected string
+		m        filetransfer.Manifest
+	}
+	roots := make([]downloadRoot, 0, len(selected))
+	skippedLinks, scanErrors, rootSkipped, skipped, failed := 0, 0, 0, 0, 0
+	failDetails := []string{}
+	addFail := func(name, msg string) {
+		failed++
+		if len(failDetails) < 3 {
+			failDetails = append(failDetails, name+": "+msg)
+		}
+	}
+	canceled := false
+	for _, p := range selected {
+		if v.canceling.Load() || ctx.Err() != nil {
+			canceled = true
+			break
+		}
+		resp, err := v.call(func(c *filetransfer.Client) (filetransfer.Response, error) {
+			return c.Scan(p)
+		})
+		if err != nil {
+			var te *filetransfer.TransportError
+			if errors.As(err, &te) {
+				v.failSession(err, sid)
+				canceled = true
+				break
+			}
+			var re *filetransfer.RemoteError
+			if errors.As(err, &re) {
+				addFail(p, re.Msg)
+			} else {
+				addFail(p, err.Error())
+			}
+			continue
+		}
+		if resp.Manifest == nil {
+			addFail(p, "远程主机返回了无效的目录清单")
+			continue
+		}
+		roots = append(roots, downloadRoot{selected: p, m: *resp.Manifest})
+		skippedLinks += resp.Manifest.SkippedLinks
+		scanErrors += len(resp.Manifest.Errors)
+	}
+
+	rootMap := map[string]string{}
+	if !canceled {
+		for _, item := range roots {
+			if v.canceling.Load() || ctx.Err() != nil {
+				canceled = true
+				break
+			}
+			if !item.m.IsDir {
+				continue
+			}
+			base := item.m.Base
+			existingInfo, statErr := os.Lstat(filepath.Join(localTarget, base))
+			if errors.Is(statErr, os.ErrNotExist) {
+				continue
+			}
+			if statErr != nil {
+				addFail(base, "无法检查本机目标目录："+statErr.Error())
+				continue
+			}
+			existingDir := existingInfo.IsDir() && existingInfo.Mode()&os.ModeSymlink == 0
+			detail := "本机目录已存在同名文件夹，可合并目录、重命名后下载或跳过"
+			if !existingDir {
+				detail = "本机目录已存在同名文件，只能重命名后下载或跳过"
+			}
+			choice, ok := v.askConflict(ctx, &ftConflict{
+				Kind: "folder", Name: base, Detail: detail, ExistingDir: existingDir, AtLocal: true,
+				Choice: make(chan string, 1),
+			})
+			if !ok {
+				canceled = true
+				break
+			}
+			switch choice {
+			case "merge":
+				if existingDir {
+					rootMap[item.selected] = base
+				} else {
+					rootMap[item.selected] = ""
+					rootSkipped++
+				}
+			case "rename":
+				newName := uniqueLocalFolderName(localTarget, base, localNames)
+				localNames[newName] = true
+				rootMap[item.selected] = newName
+			default:
+				rootMap[item.selected] = ""
+				rootSkipped++
+			}
+		}
+	}
+
+	var dirs []string
+	var files []ftMappedDownload
+	if !canceled {
+		for _, item := range roots {
+			m := item.m
+			name := m.Base
+			if mapped, ok := rootMap[item.selected]; ok {
+				name = mapped
+			}
+			if name == "" {
+				continue
+			}
+			if m.IsDir {
+				for _, d := range m.Dirs {
+					dirs = append(dirs, filetransfer.RemapRel(d, m.Base, name))
+				}
+			}
+			for _, f := range m.Files {
+				files = append(files, ftMappedDownload{
+					manifestDir: m.Dir, remoteRel: f.Rel,
+					localRel: filetransfer.RemapRel(f.Rel, m.Base, name),
+					size:     f.Size, modTime: f.ModTime,
+				})
+			}
+		}
+	}
+	var totalBytes int64
+	for _, f := range files {
+		totalBytes += f.size
+	}
+	taskName := fmt.Sprintf("下载 %d 个文件", len(files))
+	if len(files) == 0 && len(dirs) == 0 {
+		taskName = "下载文件"
+	}
+	var completedBytes int64
+	var filesDone int
+	if !canceled && (len(files) > 0 || len(dirs) > 0) {
+		v.updateTask(idx, func(t *ftTask) {
+			t.Name = taskName
+			t.Status = "下载中"
+			t.Total = totalBytes
+			t.FilesTotal = len(files)
+			t.Skipped = rootSkipped
+			t.Detail = "正在创建本机目录…"
+		})
+	}
+	batchStart := time.Now()
+	for _, rel := range dirs {
+		if canceled || v.canceling.Load() || ctx.Err() != nil {
+			canceled = true
+			break
+		}
+		if err := filetransfer.EnsureDir(localTarget, rel); err != nil {
+			addFail(rel, err.Error())
+		}
+	}
+	if !canceled {
+		filePolicy := ""
+		for i, mf := range files {
+			if v.canceling.Load() || ctx.Err() != nil {
+				canceled = true
+				break
+			}
+			v.updateTask(idx, func(t *ftTask) {
+				t.Detail = fmt.Sprintf("%d/%d  %s", i+1, len(files), mf.localRel)
+			})
+			fileStart := completedBytes
+			var lastProgress time.Time
+			progress := func(done, total int64) {
+				if total <= 0 {
+					return
+				}
+				now := time.Now()
+				if now.Sub(lastProgress) < 120*time.Millisecond && done < total {
+					return
+				}
+				lastProgress = now
+				v.updateTask(idx, func(t *ftTask) {
+					t.Done = fileStart + done
+					if t.Total < t.Done {
+						t.Total = t.Done
+					}
+					if elapsed := time.Since(batchStart).Seconds(); elapsed > 0 {
+						t.Speed = int64(float64(t.Done) / elapsed)
+					}
+				})
+			}
+			doneFile := false
+			for !doneFile {
+				if v.canceling.Load() || ctx.Err() != nil {
+					canceled = true
+					break
+				}
+				policy := filePolicy
+				if policy == "" {
+					policy = "ask"
+				}
+				resp, err := v.call(func(c *filetransfer.Client) (filetransfer.Response, error) {
+					return c.DownloadFile(mf.manifestDir, mf.remoteRel, mf.size, mf.modTime, localTarget, mf.localRel, policy,
+						progress, func() bool { return v.canceling.Load() || ctx.Err() != nil })
+				})
+				if err != nil {
+					var te *filetransfer.TransportError
+					if errors.As(err, &te) {
+						v.failSession(err, sid)
+						canceled = true
+						break
+					}
+					var re *filetransfer.RemoteError
+					if errors.As(err, &re) {
+						addFail(mf.localRel, re.Msg)
+					} else {
+						addFail(mf.localRel, err.Error())
+					}
+					doneFile = true
+					break
+				}
+				if resp.Canceled || v.canceling.Load() || ctx.Err() != nil {
+					canceled = true
+					break
+				}
+				if resp.Conflict {
+					detail := "本机目录已存在同名文件"
+					if resp.ExistingDir {
+						detail = "本机目录已存在同名文件夹，只能重命名后下载或跳过"
+					}
+					conflict := &ftConflict{
+						Kind: "file", Name: mf.localRel, ExistingDir: resp.ExistingDir, Detail: detail, AtLocal: true,
+						Remember: ui.NewSignal(false), Choice: make(chan string, 1),
+					}
+					choice, ok := v.askConflict(ctx, conflict)
+					if !ok {
+						canceled = true
+						break
+					}
+					if conflict.Remember != nil && conflict.Remember.Peek() {
+						filePolicy = choice
+					}
+					if choice == "skip" {
+						skipped++
+						doneFile = true
+						break
+					}
+					continue
+				}
+				if resp.Skipped {
+					skipped++
+					doneFile = true
+					break
+				}
+				if resp.OK {
+					filesDone++
+					completedBytes += mf.size
+					progress(mf.size, mf.size)
+					doneFile = true
+					break
+				}
+				addFail(mf.localRel, "下载失败")
+				doneFile = true
+			}
+			if canceled {
+				break
+			}
+		}
+	}
+	status := "已完成"
+	if canceled {
+		status = "已取消"
+	} else if failed > 0 {
+		if filesDone == 0 {
+			status = "失败"
+		} else {
+			status = "部分失败"
+		}
+	}
+	detail := fmt.Sprintf("成功 %d 个，跳过 %d 个，失败 %d 个", filesDone, skipped+rootSkipped, failed)
+	if len(failDetails) > 0 {
+		detail += "；" + strings.Join(failDetails, "；")
+		if failed > len(failDetails) {
+			detail += fmt.Sprintf(" 等 %d 个失败", failed)
+		}
+	}
+	if skippedLinks > 0 {
+		detail += fmt.Sprintf("；跳过 %d 个链接或特殊文件", skippedLinks)
+	}
+	if scanErrors > 0 {
+		detail += fmt.Sprintf("；%d 项无法读取", scanErrors)
+	}
+	v.updateTask(idx, func(t *ftTask) {
+		t.Name = taskName
+		t.Status = status
+		t.Detail = detail
+		t.Done = completedBytes
+		if t.Total < t.Done {
+			t.Total = t.Done
+		}
+		t.FilesDone = filesDone
+		t.Skipped = skipped + rootSkipped
+		t.Failed = failed
+		t.Speed = 0
+		t.Active = false
+	})
+	v.post(func() {
+		v.transferring.Set(false)
+		v.canceling.Store(false)
+		select {
+		case <-v.cancelCh:
+		default:
+		}
+		if failed == 0 && !canceled {
+			v.remoteSelected.Set(map[string]bool{})
+			v.remoteScanSeq.Add(1)
+			v.remoteSummary.Set("未选择远程文件")
+		}
+	})
+	if filesDone > 0 || len(dirs) > 0 {
+		v.loadLocal(localTarget)
+	}
+	if canceled {
+		v.setToast("已取消下载")
+	} else if failed > 0 {
+		v.setToast(fmt.Sprintf("下载完成：成功 %d 个，失败 %d 个", filesDone, failed))
+	} else {
+		v.setToast(fmt.Sprintf("下载完成：成功 %d 个", filesDone))
 	}
 }

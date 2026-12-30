@@ -93,6 +93,21 @@ func TestHostAcceptsFilesWhileBusy(t *testing.T) {
 	if err != nil || string(got) != "host file transfer test 中文\n" {
 		t.Fatalf("content = %q err=%v", got, err)
 	}
+	// Download the same file back through the host file service.
+	scan, err := client.Scan(filepath.Join(root, "子目录", "测试.txt"))
+	if err != nil || scan.Manifest == nil || len(scan.Manifest.Files) != 1 {
+		t.Fatalf("scan = %+v err=%v", scan, err)
+	}
+	mf := scan.Manifest.Files[0]
+	dest := t.TempDir()
+	gotResp, err := client.DownloadFile(scan.Manifest.Dir, mf.Rel, mf.Size, mf.ModTime, dest, "下载.txt", "ask", nil, nil)
+	if err != nil || !gotResp.OK {
+		t.Fatalf("download = %+v err=%v", gotResp, err)
+	}
+	got, err = os.ReadFile(filepath.Join(dest, "下载.txt"))
+	if err != nil || string(got) != "host file transfer test 中文\n" {
+		t.Fatalf("downloaded content = %q err=%v", got, err)
+	}
 	conn.Close()
 	ln.Close()
 	select {

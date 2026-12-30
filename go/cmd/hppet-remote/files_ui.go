@@ -165,21 +165,27 @@ func (v *fileViewer) connectedContent() {
 		})
 
 		// 底部汇总与操作
-		ui.Row().Style(s.Width(s.Fill), s.Height(66), s.Padding(0, 18), s.Gap(12), s.Align(s.Center),
+		ui.Row().Style(s.Width(s.Fill), s.Height(66), s.Padding(0, 18), s.Gap(10), s.Align(s.Center),
 			s.Background(loginWhite), s.BorderWidth(1, 0, 0, 0), s.BorderColor(loginLine)).Children(func() {
 			ui.Icon(ftUploadGlyph).Style(s.FontSize(18), s.TextColor(loginTeal), s.NoShrink(true))
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-				ui.Text(v.summary).Style(s.FontSize(13), s.TextColor(loginInk), s.MaxLines(1))
+				ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
+					ui.Text(func() string { return "本机：" + v.summary.Get() }).Style(s.Grow(1), s.MinWidth(0), s.FontSize(12.5), s.TextColor(loginInk), s.MaxLines(1))
+					ui.Text(func() string { return "远程：" + v.remoteSummary.Get() }).Style(s.Grow(1), s.MinWidth(0), s.FontSize(12.5), s.TextColor(loginInk), s.MaxLines(1))
+				})
 				ui.Dynamic(func() {
 					if toast := v.toast.Get(); toast != "" {
 						ui.Text(toast).Style(s.FontSize(11.5), s.TextColor(loginTeal), s.MaxLines(1))
 					} else {
-						ui.Text("左侧选择本机文件或文件夹，右侧打开远程目标目录后开始传输").Style(s.FontSize(11.5), s.TextColor(loginMuted), s.MaxLines(1))
+						ui.Text("左侧勾选本机文件可上传到右侧，右侧勾选远程文件可下载到左侧").Style(s.FontSize(11.5), s.TextColor(loginMuted), s.MaxLines(1))
 					}
 				})
 			})
 			ui.Show(func() bool { return len(v.selected.Get()) > 0 && !v.transferring.Get() }, func() {
-				ftButton("清空选择", ftActionStyle, v.clearSelection)
+				ftButton("清空本机选择", ftActionStyle, v.clearSelection)
+			})
+			ui.Show(func() bool { return len(v.remoteSelected.Get()) > 0 && !v.transferring.Get() }, func() {
+				ftButton("清空远程选择", ftActionStyle, v.clearRemoteSelection)
 			})
 			ui.Show(v.transferring.Get, func() {
 				ftButton("取消传输", s.Of(ftPrimaryStyle, s.Background(s.Hex("#d94c57")), s.Hover(s.Background(s.Hex("#c43f4a")))), v.requestCancel)
@@ -188,6 +194,9 @@ func (v *fileViewer) connectedContent() {
 				ui.ButtonBase().Label("传输到右侧目录").Style(ftPrimaryStyle).Disabled(func() bool {
 					return v.remotePath.Get() == "" || len(v.selected.Get()) == 0
 				}).OnClick(v.startUpload).Children(func() { ui.Text("传输到右侧目录") })
+				ui.ButtonBase().Label("下载到左侧目录").Style(ftPrimaryStyle).Disabled(func() bool {
+					return v.localPath.Get() == "" || len(v.remoteSelected.Get()) == 0
+				}).OnClick(v.startDownload).Children(func() { ui.Text("下载到左侧目录") })
 			})
 		})
 	})
@@ -202,7 +211,7 @@ func (v *fileViewer) localPane() {
 			})
 			ui.Text("本机").Style(s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(loginInk))
 			ui.Spacer()
-			ui.Text("勾选文件或文件夹").Style(s.FontSize(11.5), s.TextColor(loginMuted))
+			ui.Text("勾选可上传，当前目录为下载目标").Style(s.FontSize(11.5), s.TextColor(loginMuted))
 		})
 		ui.Dynamic(func() {
 			locations := v.localLocations.Get()
@@ -212,7 +221,11 @@ func (v *fileViewer) localPane() {
 			ui.Row().Style(s.Width(s.Fill), s.Padding(0, 12, 0, 8), s.Gap(5), s.Wrap(true)).Children(func() {
 				for _, loc := range locations {
 					path := loc.Path
-					ui.ButtonBase().Label(loc.Name).Style(ftQuickStyle).OnClick(func() { v.loadLocal(path) }).Children(func() {
+					ui.ButtonBase().Label(loc.Name).Style(ftQuickStyle).Disabled(func() bool { return v.transferring.Get() }).OnClick(func() {
+						if !v.transferring.Peek() {
+							v.loadLocal(path)
+						}
+					}).Children(func() {
 						ui.Text(loc.Name)
 					})
 				}
@@ -221,14 +234,22 @@ func (v *fileViewer) localPane() {
 		ui.Row().Style(s.Width(s.Fill), s.Padding(0, 12, 0, 8), s.Gap(6), s.Align(s.Center)).Children(func() {
 			ui.ButtonBase().Label("上级目录").Style(ftSmallStyle).Disabled(func() bool {
 				return v.localParent.Get() == "" || v.transferring.Get()
-			}).OnClick(func() { v.loadLocal(v.localParent.Get()) }).Children(func() {
+			}).OnClick(func() {
+				if !v.transferring.Peek() {
+					v.loadLocal(v.localParent.Get())
+				}
+			}).Children(func() {
 				ui.Icon(ftUpGlyph).Style(s.FontSize(14))
 				ui.Text("上级")
 			})
 			ui.Box().Style(ftPathStyle).Children(func() {
 				ui.Text(v.localPath).Style(s.FontSize(12), s.TextColor(loginMuted), s.MaxLines(1))
 			})
-			ui.ButtonBase().Label("刷新本机目录").Style(ftSmallStyle).OnClick(func() { v.loadLocal(v.localPath.Get()) }).Children(func() {
+			ui.ButtonBase().Label("刷新本机目录").Style(ftSmallStyle).Disabled(func() bool { return v.transferring.Get() }).OnClick(func() {
+				if !v.transferring.Peek() {
+					v.loadLocal(v.localPath.Get())
+				}
+			}).Children(func() {
 				ui.Icon(ftRefreshGlyph).Style(s.FontSize(13))
 			})
 		})
@@ -257,7 +278,7 @@ func (v *fileViewer) localRow(e ftEntry) {
 		s.Radius(7), s.Hover(s.Background(s.Hex("#f4f8fb")))).Children(func() {
 		ui.ButtonBase().Label("选择 "+e.Name).Style(s.Width(24), s.Height(24), s.Padding(0), s.Radius(6),
 			s.Align(s.Center), s.Justify(s.Center), s.Background(s.Transparent), s.Cursor(s.CursorPointer)).
-			Disabled(v.transferring.Get).OnClick(func() { v.toggleSelect(e.Path) }).Children(func() {
+			Disabled(func() bool { return v.transferring.Get() }).OnClick(func() { v.toggleSelect(e.Path) }).Children(func() {
 			ui.Dynamic(func() {
 				if v.isSelected(e.Path) {
 					ui.Box().Style(s.Width(17), s.Height(17), s.Radius(5), s.Background(loginTeal), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
@@ -269,6 +290,9 @@ func (v *fileViewer) localRow(e ftEntry) {
 			})
 		})
 		action := func() {
+			if v.transferring.Peek() {
+				return
+			}
 			if e.Dir {
 				v.loadLocal(e.Path)
 			} else {
@@ -279,7 +303,7 @@ func (v *fileViewer) localRow(e ftEntry) {
 		if e.Dir {
 			label = "打开文件夹 " + e.Name
 		}
-		ui.ButtonBase().Label(label).Style(ftRowNameStyle).Disabled(v.transferring.Get).OnClick(action).Children(func() {
+		ui.ButtonBase().Label(label).Style(ftRowNameStyle).Disabled(func() bool { return v.transferring.Get() }).OnClick(action).Children(func() {
 			icon := ftFileGlyph
 			color := s.Hex("#7b8ca4")
 			if e.Dir {
@@ -323,7 +347,7 @@ func (v *fileViewer) remotePane() {
 						ui.Text("读取中…").Style(s.FontSize(11.5), s.TextColor(loginMuted))
 					})
 				} else {
-					ui.Text("当前目录为上传目标").Style(s.FontSize(11.5), s.TextColor(loginMuted))
+					ui.Text("当前目录为上传目标，勾选可下载").Style(s.FontSize(11.5), s.TextColor(loginMuted))
 				}
 			})
 		})
@@ -335,7 +359,11 @@ func (v *fileViewer) remotePane() {
 			ui.Row().Style(s.Width(s.Fill), s.Padding(0, 12, 0, 8), s.Gap(5), s.Wrap(true)).Children(func() {
 				for _, loc := range locations {
 					path := loc.Path
-					ui.ButtonBase().Label(loc.Name).Style(ftQuickStyle).Disabled(v.transferring.Get).OnClick(func() { v.loadRemote(path) }).Children(func() {
+					ui.ButtonBase().Label(loc.Name).Style(ftQuickStyle).Disabled(func() bool { return v.transferring.Get() }).OnClick(func() {
+						if !v.transferring.Peek() {
+							v.loadRemote(path)
+						}
+					}).Children(func() {
 						ui.Text(loc.Name)
 					})
 				}
@@ -344,17 +372,28 @@ func (v *fileViewer) remotePane() {
 		ui.Row().Style(s.Width(s.Fill), s.Padding(0, 12, 0, 8), s.Gap(6), s.Align(s.Center)).Children(func() {
 			ui.ButtonBase().Label("远程上级目录").Style(ftSmallStyle).Disabled(func() bool {
 				return v.remoteParent.Get() == "" || v.transferring.Get()
-			}).OnClick(func() { v.loadRemote(v.remoteParent.Get()) }).Children(func() {
+			}).OnClick(func() {
+				if !v.transferring.Peek() {
+					v.loadRemote(v.remoteParent.Get())
+				}
+			}).Children(func() {
 				ui.Icon(ftUpGlyph).Style(s.FontSize(14))
 				ui.Text("上级")
 			})
 			ui.Box().Style(ftPathStyle).Children(func() {
 				ui.Text(v.remotePath).Style(s.FontSize(12), s.TextColor(loginInk), s.MaxLines(1))
 			})
-			ui.ButtonBase().Label("刷新远程目录").Style(ftSmallStyle).Disabled(v.transferring.Get).OnClick(func() { v.loadRemote(v.remotePath.Get()) }).Children(func() {
+			ui.ButtonBase().Label("刷新远程目录").Style(ftSmallStyle).Disabled(func() bool { return v.transferring.Get() }).OnClick(func() {
+				if !v.transferring.Peek() {
+					v.loadRemote(v.remotePath.Get())
+				}
+			}).Children(func() {
 				ui.Icon(ftRefreshGlyph).Style(s.FontSize(13))
 			})
-			ui.ButtonBase().Label("新建远程文件夹").Style(ftSmallStyle).Disabled(v.transferring.Get).OnClick(func() {
+			ui.ButtonBase().Label("新建远程文件夹").Style(ftSmallStyle).Disabled(func() bool { return v.transferring.Get() }).OnClick(func() {
+				if v.transferring.Peek() {
+					return
+				}
 				v.newDirOpen.Set(!v.newDirOpen.Peek())
 				v.newDirName.Set("")
 			}).Children(func() {
@@ -400,17 +439,33 @@ func (v *fileViewer) remotePane() {
 }
 
 func (v *fileViewer) remoteRow(e ftEntry) {
-	ui.Row().Style(s.Width(s.Fill), s.Height(34), s.Padding(0, 8), s.Gap(6), s.Align(s.Center),
+	ui.Row().Style(s.Width(s.Fill), s.Height(34), s.Padding(0, 6), s.Gap(6), s.Align(s.Center),
 		s.Radius(7), s.Hover(s.Background(s.Hex("#f4f8fb")))).Children(func() {
+		ui.ButtonBase().Label("选择远程 "+e.Name).Style(s.Width(24), s.Height(24), s.Padding(0), s.Radius(6),
+			s.Align(s.Center), s.Justify(s.Center), s.Background(s.Transparent), s.Cursor(s.CursorPointer)).
+			Disabled(func() bool { return e.Link || v.transferring.Get() }).OnClick(func() { v.toggleRemoteSelect(e.Path) }).Children(func() {
+			ui.Dynamic(func() {
+				if v.isRemoteSelected(e.Path) {
+					ui.Box().Style(s.Width(17), s.Height(17), s.Radius(5), s.Background(loginTeal), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+						ui.Icon(ftCheckGlyph).Style(s.FontSize(12), s.TextColor(loginWhite))
+					})
+				} else {
+					ui.Box().Style(s.Width(17), s.Height(17), s.Radius(5), s.BorderWidth(1), s.BorderColor(s.Hex("#b9c5d6")), s.Background(loginWhite))
+				}
+			})
+		})
 		if e.Dir {
-			ui.ButtonBase().Label("打开远程文件夹 " + e.Name).Style(ftRowNameStyle).Disabled(v.transferring.Get).OnClick(func() {
-				v.loadRemote(e.Path)
+			ui.ButtonBase().Label("打开远程文件夹 " + e.Name).Style(ftRowNameStyle).Disabled(func() bool { return v.transferring.Get() }).OnClick(func() {
+				if !v.transferring.Peek() {
+					v.loadRemote(e.Path)
+				}
 			}).Children(func() {
 				ui.Icon(ftFolderGlyph).Style(s.FontSize(16), s.TextColor(s.Hex("#e0a83a")), s.NoShrink(true))
 				ui.Text(e.Name).Style(s.FontSize(12.5), s.TextColor(loginInk), s.MaxLines(1))
 			})
 		} else {
-			ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Height(30), s.Padding(0, 4), s.Gap(7), s.Align(s.Center)).Children(func() {
+			ui.ButtonBase().Label("下载远程文件 " + e.Name).Style(ftRowNameStyle).
+				Disabled(func() bool { return e.Link || v.transferring.Get() }).OnClick(func() { v.toggleRemoteSelect(e.Path) }).Children(func() {
 				ui.Icon(ftFileGlyph).Style(s.FontSize(16), s.TextColor(s.Hex("#7b8ca4")), s.NoShrink(true))
 				ui.Text(e.Name).Style(s.FontSize(12.5), s.TextColor(loginInk), s.MaxLines(1))
 			})
@@ -445,7 +500,7 @@ func (v *fileViewer) taskRow(t ftTask) {
 		}
 	}
 	progressColor := loginTeal
-	if t.Status == "部分失败" {
+	if t.Status == "部分失败" || t.Status == "失败" {
 		progressColor = s.Hex("#d94c57")
 	} else if t.Status == "已取消" {
 		progressColor = s.Hex("#9aa8ba")
@@ -487,12 +542,16 @@ func (v *fileViewer) conflictOverlay() {
 			if c == nil {
 				return
 			}
-			title := "远程存在同名文件"
-			if c.Kind == "folder" {
-				title = "远程存在同名文件夹"
-				if !c.ExistingDir {
-					title = "远程存在同名文件"
-				}
+			prefix := "远程"
+			if c.AtLocal {
+				prefix = "本机"
+			}
+			title := prefix + "存在同名文件"
+			if c.ExistingDir {
+				title = prefix + "存在同名文件夹"
+			}
+			if c.Kind == "folder" && !c.ExistingDir {
+				title = prefix + "存在同名文件"
 			}
 			ui.Column().Style(s.Width(430), s.Padding(22), s.Gap(12), s.Radius(16), s.Background(loginWhite),
 				s.BorderWidth(1), s.BorderColor(loginLine), s.Shadow(s.BoxShadow{Y: 12, Blur: 34, Color: s.RGBA(20, 42, 72, .20)})).Children(func() {

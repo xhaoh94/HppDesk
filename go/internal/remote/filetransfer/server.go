@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"os"
 	"path/filepath"
@@ -19,15 +20,42 @@ import (
 	"unicode/utf8"
 )
 
+type downloadState struct {
+	id     uint32
+	file   *os.File
+	size   int64
+	offset int64
+	hash   hash.Hash
+}
+
 type fileServer struct {
-	conn *Conn
-	seq  uint32
+	conn     *Conn
+	seq      uint32
+	download *downloadState
+}
+
+func (s *fileServer) nextID() uint32 {
+	s.seq++
+	if s.seq == 0 {
+		s.seq++
+	}
+	return s.seq
+}
+
+func (s *fileServer) dropDownload() {
+	if s.download != nil {
+		if s.download.file != nil {
+			_ = s.download.file.Close()
+		}
+		s.download = nil
+	}
 }
 
 // Serve handles one authenticated file-transfer session until the peer closes
 // the connection or ctx is canceled.
 func Serve(ctx context.Context, r *bufio.Reader, w io.Writer) error {
 	s := &fileServer{conn: NewConn(r, w)}
+	defer s.dropDownload()
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -69,6 +97,20 @@ func (s *fileServer) handle(ctx context.Context, req Request) error {
 		return s.conn.WriteResponse(Response{Op: "mkdir", OK: true})
 	case "upload_begin":
 		return s.uploadBegin(ctx, req)
+	case "scan":
+		manifest, err := ScanRemote(req.Path)
+		if err != nil {
+			return s.conn.WriteResponse(Response{Op: "scan", Error: err.Error()})
+		}
+		return s.conn.WriteResponse(Response{Op: "scan", OK: true, Manifest: &manifest})
+	case "download_begin":
+		return s.downloadBegin(req)
+	case "download_read":
+		return s.downloadRead(req)
+	case "download_finish":
+		return s.downloadFinish(req)
+	case "download_abort":
+		return s.downloadAbort(req)
 	default:
 		return s.conn.WriteResponse(Response{Op: req.Op, Error: "不支持的文件传输操作"})
 	}
@@ -165,11 +207,7 @@ func (s *fileServer) uploadBegin(ctx context.Context, req Request) error {
 			_ = os.Remove(tmpName)
 		}
 	}()
-	s.seq++
-	if s.seq == 0 {
-		s.seq++
-	}
-	id := s.seq
+	id := s.nextID()
 	if err = s.conn.WriteResponse(Response{
 		Op: "upload_result", OK: true, ID: id, FinalPath: final, FinalName: filepath.Base(final),
 	}); err != nil {
@@ -248,6 +286,138 @@ func (s *fileServer) uploadBegin(ctx context.Context, req Request) error {
 			return errors.New("上传帧类型无效")
 		}
 	}
+}
+
+func (s *fileServer) downloadBegin(req Request) error {
+	if req.Size < 0 {
+		return s.conn.WriteResponse(Response{Op: "download_result", Error: "文件大小无效"})
+	}
+	path, info, err := resolveRegularInside(req.Dir, req.Rel)
+	if err != nil {
+		return s.conn.WriteResponse(Response{Op: "download_result", Error: err.Error()})
+	}
+	if info.Size() != req.Size {
+		return s.conn.WriteResponse(Response{Op: "download_result", Error: "远程文件已发生变化，请刷新后重试"})
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return s.conn.WriteResponse(Response{Op: "download_result", Error: "无法读取远程文件：" + err.Error()})
+	}
+	openInfo, err := f.Stat()
+	if err != nil || !openInfo.Mode().IsRegular() || openInfo.Size() != req.Size {
+		_ = f.Close()
+		return s.conn.WriteResponse(Response{Op: "download_result", Error: "远程文件已发生变化，请刷新后重试"})
+	}
+	s.dropDownload()
+	id := s.nextID()
+	s.download = &downloadState{id: id, file: f, size: openInfo.Size(), hash: sha256.New()}
+	return s.conn.WriteResponse(Response{
+		Op: "download_result", OK: true, ID: id, Size: openInfo.Size(), ModTime: openInfo.ModTime().Unix(),
+	})
+}
+
+func (s *fileServer) downloadRead(req Request) error {
+	st := s.download
+	if st == nil || req.ID != st.id {
+		return s.conn.WriteResponse(Response{Op: "download_result", Error: "下载任务不存在或已结束"})
+	}
+	if req.Size <= 0 || req.Size > DownloadChunkSize {
+		s.dropDownload()
+		return s.conn.WriteResponse(Response{Op: "download_result", Error: "下载数据块长度无效"})
+	}
+	if req.Offset != uint64(st.offset) {
+		s.dropDownload()
+		return s.conn.WriteResponse(Response{Op: "download_result", Error: "下载数据块顺序无效"})
+	}
+	remaining := st.size - st.offset
+	if remaining <= 0 {
+		s.dropDownload()
+		return s.conn.WriteResponse(Response{Op: "download_result", Error: "远程文件已下载完成"})
+	}
+	n := req.Size
+	if n > remaining {
+		n = remaining
+	}
+	buf := make([]byte, n)
+	if _, err := io.ReadFull(st.file, buf); err != nil {
+		s.dropDownload()
+		return s.conn.WriteResponse(Response{Op: "download_result", Error: "读取远程文件失败，文件可能已发生变化"})
+	}
+	_, _ = st.hash.Write(buf)
+	st.offset += n
+	return s.conn.WriteData(st.id, req.Offset, buf)
+}
+
+func (s *fileServer) downloadFinish(req Request) error {
+	st := s.download
+	if st == nil || req.ID != st.id {
+		return s.conn.WriteResponse(Response{Op: "download_result", Error: "下载任务不存在或已结束"})
+	}
+	if st.offset != st.size {
+		s.dropDownload()
+		return s.conn.WriteResponse(Response{Op: "download_result", Error: "文件下载不完整"})
+	}
+	size := st.size
+	sum := hex.EncodeToString(st.hash.Sum(nil))
+	s.dropDownload()
+	return s.conn.WriteResponse(Response{Op: "download_result", OK: true, ID: req.ID, Size: size, SHA256: sum})
+}
+
+func (s *fileServer) downloadAbort(req Request) error {
+	if req.ID != 0 && s.download != nil && req.ID != s.download.id {
+		return s.conn.WriteResponse(Response{Op: "download_result", Error: "下载任务不存在或已结束"})
+	}
+	s.dropDownload()
+	return s.conn.WriteResponse(Response{Op: "download_result", Canceled: true, Error: "已取消"})
+}
+
+func resolveRegularInside(base, rel string) (string, os.FileInfo, error) {
+	base = filepath.Clean(base)
+	if !filepath.IsAbs(base) {
+		return "", nil, errors.New("目标目录必须是绝对路径")
+	}
+	st, err := os.Stat(base)
+	if err != nil {
+		return "", nil, friendlyPathError(err)
+	}
+	if !st.IsDir() {
+		return "", nil, errors.New("远程路径不是目录")
+	}
+	parts, err := ValidateRel(rel)
+	if err != nil {
+		return "", nil, err
+	}
+	cur := base
+	for i, part := range parts {
+		cur = filepath.Join(cur, part)
+		info, err := os.Lstat(cur)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return "", nil, errors.New("远程文件不存在")
+			}
+			if errors.Is(err, os.ErrPermission) {
+				return "", nil, errors.New("没有权限访问远程文件")
+			}
+			return "", nil, errors.New("无法读取远程文件：" + err.Error())
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return "", nil, errors.New("不支持下载符号链接")
+		}
+		if i < len(parts)-1 {
+			if !info.IsDir() {
+				return "", nil, errors.New("远程路径不是目录")
+			}
+			continue
+		}
+		if info.IsDir() {
+			return "", nil, errors.New("远程路径是文件夹而不是文件")
+		}
+		if !info.Mode().IsRegular() {
+			return "", nil, errors.New("不支持下载特殊文件")
+		}
+		return cur, info, nil
+	}
+	return "", nil, errors.New("远程文件路径无效")
 }
 
 func uniqueTarget(path string) (string, error) {
