@@ -143,7 +143,6 @@ func (v *fileViewer) connectedContent() {
 					})
 				})
 			})
-			ftButton("关闭", ftActionStyle, func() { v.win.Close() })
 		})
 
 		// 双栏

@@ -155,7 +155,7 @@ func (v *fileViewer) recordRecentDir(sig *ui.Signal[[]ftLocation], path string) 
 }
 
 func (v *fileViewer) pathBar(cfg ftPathBarConfig) {
-	ui.Row().Style(ftPathStyle).Children(func() {
+	bar := ui.Row().Style(ftPathStyle).Children(func() {
 		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(1), s.Align(s.Center), s.Overflow(s.Clip),
 			s.Padding(0, 2, 0, 6)).Children(func() {
 			ui.Dynamic(func() {
@@ -179,6 +179,7 @@ func (v *fileViewer) pathBar(cfg ftPathBarConfig) {
 					target := crumb.Path
 					ui.ButtonBase().Label("路径 " + target).Style(ftPathCrumbStyle).
 						Disabled(func() bool { return v.transferring.Get() }).OnClick(func() {
+						cfg.open.Set(false)
 						if v.transferring.Peek() || target == cfg.path.Peek() {
 							return
 						}
@@ -189,21 +190,20 @@ func (v *fileViewer) pathBar(cfg ftPathBarConfig) {
 				}
 			})
 		})
-		trigger := ui.ButtonBase().Label(cfg.menuLabel).Style(ftPathMenuBtnStyle).OnClick(func() {
+		ui.ButtonBase().Label(cfg.menuLabel).Style(ftPathMenuBtnStyle).OnClick(func() {
 			cfg.open.Set(!cfg.open.Peek())
-		})
-		trigger.Children(func() {
+		}).Children(func() {
 			ui.Icon(ftChevronDownGlyph).Style(s.FontSize(14), s.TextColor(loginMuted))
 		})
-		ui.Popover(trigger, cfg.open, func(panel ui.Element) {
-			panel.Style(s.Width(440), s.MaxWidth(s.Percent(92)), s.Padding(6), s.Gap(2), s.Radius(12),
-				s.Background(loginWhite), s.BorderWidth(1), s.BorderColor(loginLine),
-				s.Shadow(s.BoxShadow{Y: 10, Blur: 28, Color: s.RGBA(20, 42, 72, .16)}))
-			ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(420)).Children(func() {
-				ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
-					ui.Dynamic(func() {
-						cfg.menu(v, panel)
-					})
+	})
+	ui.Popover(bar, cfg.open, func(panel ui.Element) {
+		panel.Style(s.Width(440), s.MaxWidth(s.Percent(92)), s.Padding(6), s.Gap(2), s.Radius(12),
+			s.Background(loginWhite), s.BorderWidth(1), s.BorderColor(loginLine),
+			s.Shadow(s.BoxShadow{Y: 10, Blur: 28, Color: s.RGBA(20, 42, 72, .16)}))
+		ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(420)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+				ui.Dynamic(func() {
+					cfg.menu(v, panel)
 				})
 			})
 		})

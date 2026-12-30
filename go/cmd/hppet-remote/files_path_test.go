@@ -98,6 +98,17 @@ func TestFilesPathBarDropdown(t *testing.T) {
 	if btn, ok := tt.Find(`选择目录 C:\Users\xiaohao\Downloads`); !ok || btn.X < 0 || btn.X+btn.W > 1120 || btn.Y+btn.H > 720 {
 		t.Fatalf("下拉选项超出窗口: %+v %v", btn, ok)
 	}
+	trigger, ok := tt.Find("选择本机目录")
+	section, ok2 := tt.Find("快速位置")
+	if !ok || !ok2 {
+		t.Fatalf("找不到路径栏控件: trigger=%v section=%v", ok, ok2)
+	}
+	if section.X > trigger.X-200 {
+		t.Fatalf("下拉菜单未与路径栏左对齐: trigger=%+v section=%+v", trigger, section)
+	}
+	if section.Y <= trigger.Y {
+		t.Fatalf("下拉菜单应贴靠路径栏下方: trigger=%+v section=%+v", trigger, section)
+	}
 	if name := os.Getenv("HPPET_FT_PATH_SHOT"); name != "" {
 		f, err := os.Create(name)
 		if err != nil {

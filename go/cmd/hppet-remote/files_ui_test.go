@@ -56,6 +56,9 @@ func TestFilesViewerLayout(t *testing.T) {
 			t.Fatalf("按钮 %q 超出窗口: %+v %v", label, btn, ok)
 		}
 	}
+	if tt.HasText("关闭") {
+		t.Fatalf("顶部不应保留关闭文字按钮: %v", tt.Texts())
+	}
 
 	v.conflict.Set(&ftConflict{
 		Kind: "file", Name: "资料/报告.txt", Detail: "远程目录已存在同名文件",
