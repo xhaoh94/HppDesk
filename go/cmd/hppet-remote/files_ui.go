@@ -12,16 +12,17 @@ import (
 )
 
 var (
-	ftTransferGlyph = loginIcon(`<path d="M4 7V5a2 2 0 0 1 2-2h3l2 2h7a2 2 0 0 1 2 2v2"/><path d="M2 9a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2l-1.2 9.2a2 2 0 0 1-2 1.8H5.2a2 2 0 0 1-2-1.8z"/><path d="M8 13v4m0 0-2-2m2 2 2-2M16 17v-4m0 0-2 2m2-2 2 2"/>`)
-	ftFolderGlyph   = loginIcon(`<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>`)
-	ftFileGlyph     = loginIcon(`<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>`)
-	ftCheckGlyph    = loginIcon(`<path d="M20 6 9 17l-5-5"/>`)
-	ftUpGlyph       = loginIcon(`<path d="m18 15-6-6-6 6"/>`)
-	ftRefreshGlyph  = loginIcon(`<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>`)
-	ftPlusGlyph     = loginIcon(`<path d="M5 12h14"/><path d="M12 5v14"/>`)
-	ftCloseGlyph    = loginIcon(`<path d="M5 5l14 14M19 5 5 19"/>`)
-	ftComputerGlyph = loginIcon(`<rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 22h8m-4-4v4"/>`)
-	ftUploadGlyph   = loginIcon(`<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v13"/>`)
+	ftTransferGlyph    = loginIcon(`<path d="M4 7V5a2 2 0 0 1 2-2h3l2 2h7a2 2 0 0 1 2 2v2"/><path d="M2 9a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2l-1.2 9.2a2 2 0 0 1-2 1.8H5.2a2 2 0 0 1-2-1.8z"/><path d="M8 13v4m0 0-2-2m2 2 2-2M16 17v-4m0 0-2 2m2-2 2 2"/>`)
+	ftFolderGlyph      = loginIcon(`<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>`)
+	ftFileGlyph        = loginIcon(`<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>`)
+	ftCheckGlyph       = loginIcon(`<path d="M20 6 9 17l-5-5"/>`)
+	ftUpGlyph          = loginIcon(`<path d="m18 15-6-6-6 6"/>`)
+	ftChevronDownGlyph = loginIcon(`<path d="m6 9 6 6 6-6"/>`)
+	ftRefreshGlyph     = loginIcon(`<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>`)
+	ftPlusGlyph        = loginIcon(`<path d="M5 12h14"/><path d="M12 5v14"/>`)
+	ftCloseGlyph       = loginIcon(`<path d="M5 5l14 14M19 5 5 19"/>`)
+	ftComputerGlyph    = loginIcon(`<rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 22h8m-4-4v4"/>`)
+	ftUploadGlyph      = loginIcon(`<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v13"/>`)
 
 	ftActionStyle = s.Of(s.Height(30), s.Padding(0, 10), s.Radius(9), s.Gap(6), s.Align(s.Center), s.Justify(s.Center),
 		s.FontSize(12.5), s.FontWeight(s.Medium), s.TextColor(loginInk), s.Background(s.Hex("#eef3f8")), s.Cursor(s.CursorPointer),
@@ -37,8 +38,15 @@ var (
 		s.Background(s.Transparent), s.Cursor(s.CursorPointer), s.Hover(s.Background(s.Hex("#eef5f9"))), s.Disabled(s.Opacity(.5)))
 	ftQuickStyle = s.Of(s.Height(24), s.Padding(0, 8), s.Radius(7), s.FontSize(11.5), s.TextColor(loginMuted),
 		s.Background(s.Hex("#f1f5fa")), s.Cursor(s.CursorPointer), s.Hover(s.Background(s.Hex("#e4eef7")), s.TextColor(loginTeal)))
-	ftPathStyle = s.Of(s.Grow(1), s.MinWidth(0), s.Height(30), s.Padding(0, 9), s.Radius(7), s.Background(s.Hex("#f4f7fb")),
-		s.Align(s.Center), s.BorderWidth(1), s.BorderColor(s.Hex("#e7edf5")))
+	ftPathStyle = s.Of(s.Grow(1), s.MinWidth(0), s.Height(32), s.Padding(0, 2), s.Radius(8), s.Background(s.Hex("#f4f7fb")),
+		s.Align(s.Center), s.Gap(2), s.BorderWidth(1), s.BorderColor(s.Hex("#e7edf5")))
+	ftPathCrumbStyle = s.Of(s.Height(24), s.Padding(0, 5), s.Radius(6), s.Gap(4), s.Align(s.Center), s.Justify(s.Center),
+		s.Background(s.Transparent), s.Cursor(s.CursorPointer), s.Hover(s.Background(s.Hex("#e4eef7"))), s.Disabled(s.Opacity(.5)))
+	ftPathMenuBtnStyle = s.Of(s.Width(26), s.Height(24), s.Padding(0), s.Radius(6), s.Align(s.Center), s.Justify(s.Center),
+		s.Background(s.Transparent), s.Cursor(s.CursorPointer), s.Hover(s.Background(s.Hex("#e4eef7"))))
+	ftPathOptionStyle = s.Of(s.Width(s.Fill), s.Height(44), s.Padding(0, 8), s.Radius(8), s.Gap(8), s.Align(s.Center),
+		s.Justify(s.Start), s.Background(s.Transparent), s.Cursor(s.CursorPointer), s.Hover(s.Background(s.Hex("#eef5f9"))), s.Disabled(s.Opacity(.5)))
+	ftPathSectionStyle = s.Of(s.Width(s.Fill), s.Padding(6, 8, 3, 8), s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(s.Hex("#8a98ab")))
 )
 
 func ftButton(label string, style s.Attr, click func()) ui.Element {
@@ -213,24 +221,6 @@ func (v *fileViewer) localPane() {
 			ui.Spacer()
 			ui.Text("勾选可上传，当前目录为下载目标").Style(s.FontSize(11.5), s.TextColor(loginMuted))
 		})
-		ui.Dynamic(func() {
-			locations := v.localLocations.Get()
-			if len(locations) == 0 {
-				return
-			}
-			ui.Row().Style(s.Width(s.Fill), s.Padding(0, 12, 0, 8), s.Gap(5), s.Wrap(true)).Children(func() {
-				for _, loc := range locations {
-					path := loc.Path
-					ui.ButtonBase().Label(loc.Name).Style(ftQuickStyle).Disabled(func() bool { return v.transferring.Get() }).OnClick(func() {
-						if !v.transferring.Peek() {
-							v.loadLocal(path)
-						}
-					}).Children(func() {
-						ui.Text(loc.Name)
-					})
-				}
-			})
-		})
 		ui.Row().Style(s.Width(s.Fill), s.Padding(0, 12, 0, 8), s.Gap(6), s.Align(s.Center)).Children(func() {
 			ui.ButtonBase().Label("上级目录").Style(ftSmallStyle).Disabled(func() bool {
 				return v.localParent.Get() == "" || v.transferring.Get()
@@ -242,8 +232,14 @@ func (v *fileViewer) localPane() {
 				ui.Icon(ftUpGlyph).Style(s.FontSize(14))
 				ui.Text("上级")
 			})
-			ui.Box().Style(ftPathStyle).Children(func() {
-				ui.Text(v.localPath).Style(s.FontSize(12), s.TextColor(loginMuted), s.MaxLines(1))
+			v.pathBar(ftPathBarConfig{
+				path: v.localPath, locations: v.localLocations, recent: v.localRecent, open: v.localPathOpen,
+				menuLabel: "选择本机目录",
+				goTo: func(path string) {
+					if !v.transferring.Peek() {
+						v.loadLocal(path)
+					}
+				},
 			})
 			ui.ButtonBase().Label("刷新本机目录").Style(ftSmallStyle).Disabled(func() bool { return v.transferring.Get() }).OnClick(func() {
 				if !v.transferring.Peek() {
@@ -351,24 +347,6 @@ func (v *fileViewer) remotePane() {
 				}
 			})
 		})
-		ui.Dynamic(func() {
-			locations := v.remoteLocations.Get()
-			if len(locations) == 0 {
-				return
-			}
-			ui.Row().Style(s.Width(s.Fill), s.Padding(0, 12, 0, 8), s.Gap(5), s.Wrap(true)).Children(func() {
-				for _, loc := range locations {
-					path := loc.Path
-					ui.ButtonBase().Label(loc.Name).Style(ftQuickStyle).Disabled(func() bool { return v.transferring.Get() }).OnClick(func() {
-						if !v.transferring.Peek() {
-							v.loadRemote(path)
-						}
-					}).Children(func() {
-						ui.Text(loc.Name)
-					})
-				}
-			})
-		})
 		ui.Row().Style(s.Width(s.Fill), s.Padding(0, 12, 0, 8), s.Gap(6), s.Align(s.Center)).Children(func() {
 			ui.ButtonBase().Label("远程上级目录").Style(ftSmallStyle).Disabled(func() bool {
 				return v.remoteParent.Get() == "" || v.transferring.Get()
@@ -380,8 +358,14 @@ func (v *fileViewer) remotePane() {
 				ui.Icon(ftUpGlyph).Style(s.FontSize(14))
 				ui.Text("上级")
 			})
-			ui.Box().Style(ftPathStyle).Children(func() {
-				ui.Text(v.remotePath).Style(s.FontSize(12), s.TextColor(loginInk), s.MaxLines(1))
+			v.pathBar(ftPathBarConfig{
+				path: v.remotePath, locations: v.remoteLocations, recent: v.remoteRecent, open: v.remotePathOpen,
+				menuLabel: "选择远程目录",
+				goTo: func(path string) {
+					if !v.transferring.Peek() {
+						v.loadRemote(path)
+					}
+				},
 			})
 			ui.ButtonBase().Label("刷新远程目录").Style(ftSmallStyle).Disabled(func() bool { return v.transferring.Get() }).OnClick(func() {
 				if !v.transferring.Peek() {

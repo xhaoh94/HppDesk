@@ -76,6 +76,8 @@ type fileViewer struct {
 	localPath      *ui.Signal[string]
 	localParent    *ui.Signal[string]
 	localLocations *ui.Signal[[]ftLocation]
+	localRecent    *ui.Signal[[]ftLocation]
+	localPathOpen  *ui.Signal[bool]
 	localEntries   *ui.Signal[[]ftEntry]
 	selected       *ui.Signal[map[string]bool]
 	summary        *ui.Signal[string]
@@ -84,6 +86,8 @@ type fileViewer struct {
 	remoteParent    *ui.Signal[string]
 	remoteLocations *ui.Signal[[]ftLocation]
 	remoteEntries   *ui.Signal[[]ftEntry]
+	remoteRecent    *ui.Signal[[]ftLocation]
+	remotePathOpen  *ui.Signal[bool]
 	remoteSelected  *ui.Signal[map[string]bool]
 	remoteSummary   *ui.Signal[string]
 	remoteLoading   *ui.Signal[bool]
@@ -123,9 +127,12 @@ func newFileViewer(c remote.Command) *fileViewer {
 	return &fileViewer{
 		cmd: c, route: ui.NewSignal(c.Route), password: ui.NewSignal(""),
 		status: ui.NewSignal("请输入访问权限密码，开始传输文件"), retry: ui.NewSignal(true), connected: ui.NewSignal(false),
-		localPath: ui.NewSignal(""), localParent: ui.NewSignal(""), localLocations: newFTSliceSignal[ftLocation](nil), localEntries: newFTSliceSignal[ftEntry](nil),
-		selected: newFTMapSignal(map[string]bool{}), summary: ui.NewSignal("未选择文件"),
-		remotePath: ui.NewSignal(""), remoteParent: ui.NewSignal(""), remoteLocations: newFTSliceSignal[ftLocation](nil), remoteEntries: newFTSliceSignal[ftEntry](nil),
+		localPath: ui.NewSignal(""), localParent: ui.NewSignal(""), localLocations: newFTSliceSignal[ftLocation](nil),
+		localRecent: newFTSliceSignal[ftLocation](nil), localPathOpen: ui.NewSignal(false),
+		localEntries: newFTSliceSignal[ftEntry](nil),
+		selected:     newFTMapSignal(map[string]bool{}), summary: ui.NewSignal("未选择文件"),
+		remotePath: ui.NewSignal(""), remoteParent: ui.NewSignal(""), remoteLocations: newFTSliceSignal[ftLocation](nil),
+		remoteEntries: newFTSliceSignal[ftEntry](nil), remoteRecent: newFTSliceSignal[ftLocation](nil), remotePathOpen: ui.NewSignal(false),
 		remoteSelected: newFTMapSignal(map[string]bool{}), remoteSummary: ui.NewSignal("未选择远程文件"),
 		remoteLoading: ui.NewSignal(false), platform: ui.NewSignal(""),
 		tasks: newFTSliceSignal([]ftTask{}), transferring: ui.NewSignal(false), conflict: ui.NewSignal[*ftConflict](nil),
@@ -424,6 +431,7 @@ func (v *fileViewer) loadLocal(path string) {
 			v.localPath.Set(br.Path)
 			v.localParent.Set(br.Parent)
 			v.localLocations.Set(toFTLocations(br.Locations))
+			v.recordRecentDir(v.localRecent, br.Path)
 			v.localEntries.Set(toFTEntries(br.Entries, br.Path))
 		})
 	}()
@@ -456,6 +464,7 @@ func (v *fileViewer) loadRemote(path string) {
 			v.remotePath.Set(resp.Path)
 			v.remoteParent.Set(resp.Parent)
 			v.remoteLocations.Set(toFTLocations(resp.Locations))
+			v.recordRecentDir(v.remoteRecent, resp.Path)
 			v.remoteEntries.Set(toFTEntries(resp.Entries, resp.Path))
 			if resp.Platform != "" {
 				v.platform.Set(resp.Platform)
