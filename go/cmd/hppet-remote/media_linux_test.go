@@ -29,7 +29,7 @@ func TestWaylandCapabilities(t *testing.T) {
 	if os.Getenv("HPPET_TEST_WAYLAND") != "1" {
 		t.Skip("requires an unlocked Wayland session")
 	}
-	if err := checkWorker(); err != nil {
+	if err := checkWorker(remote.Command{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := prepareLoopback(); err != nil {
