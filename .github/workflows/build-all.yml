@@ -536,13 +536,13 @@ jobs:
 
           go tool mygo build -platform android/arm64
           test -f "dist/android/hppet-${VERSION}.apk"
-          cp "dist/android/hppet-${VERSION}.apk" ../release-assets/hppet-android-arm64-release.apk
+          cp "dist/android/hppet-${VERSION}.apk" ../release-assets/HppDesk-android-arm64-release.apk
 
           rm -rf .mygo/android/app/build dist/android/hppet-${VERSION}.apk dist/android/hppet-${VERSION}.aab
 
           go tool mygo build -platform android/amd64
           test -f "dist/android/hppet-${VERSION}.apk"
-          cp "dist/android/hppet-${VERSION}.apk" ../release-assets/hppet-android-x86_64-release.apk
+          cp "dist/android/hppet-${VERSION}.apk" ../release-assets/HppDesk-android-x86_64-release.apk
 
       - name: Verify APKs, receivers and VPN signatures
         env:
@@ -575,7 +575,7 @@ jobs:
           PY
           )"
           for arch in arm64 x86_64; do
-            f="release-assets/hppet-android-$arch-release.apk"
+            f="release-assets/HppDesk-android-$arch-release.apk"
             abi="$arch"
             if [ "$arch" = arm64 ]; then abi=arm64-v8a; fi
             echo "== $f"
@@ -600,7 +600,7 @@ jobs:
       - name: Upload Android artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: hppet-android
+          name: HppDesk-android
           path: release-assets/*
           if-no-files-found: error
           retention-days: 14

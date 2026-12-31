@@ -9,19 +9,32 @@ import (
 	"time"
 )
 
+// androidUpdateAssetCandidates 返回按优先级排列的 APK 资产名。
+// 优先匹配 HppDesk- 开头的当前命名，同时保留旧版 hppet- 命名以兼容已发布的 Release。
 func androidUpdateAssetCandidates() []string {
-	names := make([]string, 0, 5)
+	arch := ""
 	switch runtime.GOARCH {
 	case "arm64":
-		names = append(names, "hppet-android-arm64-release.apk")
+		arch = "arm64"
 	case "amd64":
-		names = append(names, "hppet-android-x86_64-release.apk")
+		arch = "x86_64"
 	case "arm":
-		names = append(names, "hppet-android-armv7-release.apk")
+		arch = "armv7"
 	case "386":
-		names = append(names, "hppet-android-i686-release.apk")
+		arch = "i686"
+	}
+	names := make([]string, 0, 10)
+	if arch != "" {
+		names = append(names,
+			"HppDesk-android-"+arch+"-release.apk",
+			"hppet-android-"+arch+"-release.apk",
+		)
 	}
 	names = append(names,
+		"HppDesk-android-universal-release.apk",
+		"HppDesk-android-universal.apk",
+		"HppDesk-Android.apk",
+		"HppDesk-android-release.apk",
 		"hppet-android-universal-release.apk",
 		"hppet-android-universal.apk",
 		"Hppet-Android.apk",
