@@ -17,7 +17,7 @@ func PreventSleep() (func(), error) {
 	if err != nil {
 		return nil, errors.New("系统缺少 systemd-inhibit")
 	}
-	cmd := exec.Command(path, "--what=idle:sleep", "--who=hppdesk", "--why=Remote access", "--mode=block", "sleep", "infinity")
+	cmd := exec.Command(path, "--what=idle:sleep", "--who=HppDesk", "--why=Remote access", "--mode=block", "sleep", "infinity")
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}

@@ -403,7 +403,7 @@ func (o *viewerOutputs) response(msg remote.Message, q remote.Quality) error {
 		child.clipBusy, child.clip = v.clipBusy, o.clip
 		child.route, child.quality, child.change = v.route, v.quality, v.change
 		child.status.Set("正在接收扩展屏画面…")
-		child.win = mygo.NewWindow(mygo.WindowOptions{Title: cmd.Target.Name + "  ·  hppdesk 远程桌面", Width: 1040, Height: 650, MinWidth: 760, MinHeight: 465, Content: ui.View(child.view)})
+		child.win = mygo.NewWindow(mygo.WindowOptions{Title: cmd.Target.Name + "  ·  HppDesk 远程桌面", Width: 1040, Height: 650, MinWidth: 760, MinHeight: 465, Content: ui.View(child.view)})
 		child.win.OnBlur(child.release)
 		p.v = child
 		p.start = time.Now()

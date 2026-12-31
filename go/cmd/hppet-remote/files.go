@@ -147,7 +147,7 @@ func runFiles(parent context.Context, c remote.Command, cmds <-chan remote.Comma
 	mygo.App.WhenReady(func() {
 		v := newFileViewer(c)
 		v.ctx = ctx
-		v.win = mygo.NewWindow(mygo.WindowOptions{Title: c.Target.Name + "  ·  hppdesk 传输文件", Width: 1120, Height: 720, MinWidth: 900, MinHeight: 580, Content: ui.View(v.view)})
+		v.win = mygo.NewWindow(mygo.WindowOptions{Title: c.Target.Name + "  ·  HppDesk 传输文件", Width: 1120, Height: 720, MinWidth: 900, MinHeight: 580, Content: ui.View(v.view)})
 		_ = v.win.SetIcon(viewerIcon)
 		v.win.OnClosed(cancel)
 		go func() {

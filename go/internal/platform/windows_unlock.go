@@ -194,7 +194,7 @@ func registerWindowsUnlock(target string) error {
 	if err != nil {
 		return err
 	}
-	if err = provider.SetStringValue("", "hppdesk"); err != nil {
+	if err = provider.SetStringValue("", "HppDesk"); err != nil {
 		provider.Close()
 		return err
 	}

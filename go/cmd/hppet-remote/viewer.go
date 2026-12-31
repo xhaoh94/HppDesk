@@ -94,7 +94,7 @@ func runViewer(parent context.Context, c remote.Command, cmds <-chan remote.Comm
 	defer cancel()
 	mygo.App.WhenReady(func() {
 		v := newViewer(c)
-		v.win = mygo.NewWindow(mygo.WindowOptions{Title: c.Target.Name + "  ·  hppdesk 远程桌面", Width: 1160, Height: 700, MinWidth: 760, MinHeight: 465, Content: ui.View(v.view)})
+		v.win = mygo.NewWindow(mygo.WindowOptions{Title: c.Target.Name + "  ·  HppDesk 远程桌面", Width: 1160, Height: 700, MinWidth: 760, MinHeight: 465, Content: ui.View(v.view)})
 		_ = v.win.SetIcon(viewerIcon)
 		v.win.OnBlur(v.release)
 		v.win.OnClosed(cancel)

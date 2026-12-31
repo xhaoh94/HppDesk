@@ -32,7 +32,7 @@ func SetAutoStart(enable bool) error {
 	}
 	content := fmt.Sprintf(`[Desktop Entry]
 Type=Application
-Name=hppdesk
+Name=HppDesk
 Comment=EasyTier 组网客户端
 Exec="%s" --autostart
 Terminal=false

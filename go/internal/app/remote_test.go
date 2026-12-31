@@ -1169,7 +1169,7 @@ func TestDesktopHostAddressCard(t *testing.T) {
 	// 固定侧边栏：桌面窄窗口（最小 760 宽）也不切换到底部页签。
 	tt.Resize(760, 720)
 	tt.Frame()
-	if !tt.HasText("hppdesk") || !tt.HasText("本机地址") || !tt.HasText("IP 直连") {
+	if !tt.HasText("HppDesk") || !tt.HasText("本机地址") || !tt.HasText("IP 直连") {
 		t.Fatal("窄窗口下桌面固定布局缺失", tt.Texts())
 	}
 	// 长地址在窄列中应缩小字号并完整落在选择框内。

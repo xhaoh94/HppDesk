@@ -1,4 +1,4 @@
-# hppdesk Linux Dev 远程桌面
+# HppDesk Linux Dev 远程桌面
 
 Linux x86_64 Dev 支持主动控制和被控。要求在有 systemd-logind 的已解锁本地图形会话中以普通用户运行。
 
@@ -8,13 +8,13 @@ Linux x86_64 Dev 支持主动控制和被控。要求在有 systemd-logind 的�
 
 ## 在虚拟机中使用
 
-在已解压的目录中执行 `bash install-dev.sh --start`。普通用户安装在 `~/.local/opt/hppet-dev`，应用列表中的入口为 hppdesk Dev。单独安装时省略 `--start`。启动器将配置与数据隔离到 `~/.config/hppet-dev` 和 `~/.local/share/hppet-dev`。不修改开机启动、系统权限或现有正式版。
+在已解压的目录中执行 `bash install-dev.sh --start`。普通用户安装在 `~/.local/opt/hppet-dev`，应用列表中的入口为 HppDesk Dev。单独安装时省略 `--start`。启动器将配置与数据隔离到 `~/.config/hppet-dev` 和 `~/.local/share/hppet-dev`。不修改开机启动、系统权限或现有正式版。
 
-在「远程 → 本机」输入一次专用密码并保存，密码至少 6 个字符，可使用字母、数字或符号。按需开启「允许键鼠控制」。在「局域网访问」选择虚拟机的 IPv4 并打开开关，Windows hppdesk 在「远程 → IP 连接」输入该地址。也可以加入已加密且启用 TUN 的 EasyTier 网络，打开「组网远程」开关，在 Windows 的「远程 → 组网」中连接。首次连接使用控制端的默认画质，连接后可在会话工具栏中调整，修改会按设备保存。若连接失败，请检查虚拟机「远程 → 本机」显示的地址、访问设置中的状态，以及 TCP 17444 和会话 UDP 是否能互通。
+在「远程 → 本机」输入一次专用密码并保存，密码至少 6 个字符，可使用字母、数字或符号。按需开启「允许键鼠控制」。在「局域网访问」选择虚拟机的 IPv4 并打开开关，Windows HppDesk 在「远程 → IP 连接」输入该地址。也可以加入已加密且启用 TUN 的 EasyTier 网络，打开「组网远程」开关，在 Windows 的「远程 → 组网」中连接。首次连接使用控制端的默认画质，连接后可在会话工具栏中调整，修改会按设备保存。若连接失败，请检查虚拟机「远程 → 本机」显示的地址、访问设置中的状态，以及 TCP 17444 和会话 UDP 是否能互通。
 
-远程默认关闭。主程序使用系统随机密钥和 AES-GCM 加密 OPAQUE 注册记录，密钥保存在 XDG_CONFIG_HOME 下仅当前账户可读的 hppet/remote/registration.key。保护范围限于单独复制设置文件的情况。密钥和设置同时泄露时应立即修改访问密码。无人值守只在启动 hppdesk Dev 且已授权的网络可用时恢复。
+远程默认关闭。主程序使用系统随机密钥和 AES-GCM 加密 OPAQUE 注册记录，密钥保存在 XDG_CONFIG_HOME 下仅当前账户可读的 hppet/remote/registration.key。保护范围限于单独复制设置文件的情况。密钥和设置同时泄露时应立即修改访问密码。无人值守只在启动 HppDesk Dev 且已授权的网络可用时恢复。
 
-主进程通过匿名管道启动同目录的普通用户进程 hppet-remote。完成认证与媒体协商后，主窗口采集第一个可用的 Wayland 输出。默认使用 TailRemote 软件编码器和 H.264，通过 cgo 调用 TailRTC 发送视频。选择 H.265 或 AV1 时，将 I420 画面通过管道交给系统 FFmpeg 软件编码。请确保启动 hppdesk 的用户环境能从 `PATH` 找到 `ffmpeg`，且包含 `libx265` 或 `libaom-av1` 编码器。低配置虚拟机建议从 720p、24 FPS 开始测试。接受控制时会创建虚拟键盘和鼠标，使用 US 物理键布局。仅观看时不创建输入设备。退出共享时释放按键、断开 Wayland 连接并销毁 TailRTC 会话。
+主进程通过匿名管道启动同目录的普通用户进程 hppet-remote。完成认证与媒体协商后，主窗口采集第一个可用的 Wayland 输出。默认使用 TailRemote 软件编码器和 H.264，通过 cgo 调用 TailRTC 发送视频。选择 H.265 或 AV1 时，将 I420 画面通过管道交给系统 FFmpeg 软件编码。请确保启动 HppDesk 的用户环境能从 `PATH` 找到 `ffmpeg`，且包含 `libx265` 或 `libaom-av1` 编码器。低配置虚拟机建议从 720p、24 FPS 开始测试。接受控制时会创建虚拟键盘和鼠标，使用 US 物理键布局。仅观看时不创建输入设备。退出共享时释放按键、断开 Wayland 连接并销毁 TailRTC 会话。
 
 共享时点「正在共享屏幕」悬浮按钮可回到远程页，点右侧方块可立即断开。支持 wlr-layer-shell 的 Wayland 桌面需安装 gtk4-layer-shell 才能将按钮固定在屏幕角落。其他环境由窗口管理器决定位置。
 

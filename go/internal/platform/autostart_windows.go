@@ -223,7 +223,7 @@ func setAutoStartDirect(enable bool) error {
 		return err
 	}
 	if t.XMLName.Local != "" && !t.current(exe) && !t.belongsToApp() {
-		return fmt.Errorf("存在非 hppdesk 的同名计划任务，未修改")
+		return fmt.Errorf("存在非 HppDesk 的同名计划任务，未修改")
 	}
 	if enable {
 		return registerTask(exe)

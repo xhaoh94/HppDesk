@@ -802,7 +802,7 @@ func (a *App) showRemoteAccess(ev remote.Event) {
 	const width, height = 166, 38
 	work := mygo.Screen.PrimaryDisplay().WorkArea
 	w = mygo.NewWindow(mygo.WindowOptions{
-		Title: "hppdesk · 正在共享屏幕",
+		Title: "HppDesk · 正在共享屏幕",
 		X:     work.X + max(0, work.Width-width-20), Y: work.Y + max(0, work.Height-height-24),
 		Width: width, Height: height, MinWidth: width, MinHeight: height, MaxWidth: width, MaxHeight: height,
 		Frameless: true, AlwaysOnTop: true, SkipTaskbar: true, DisableFocus: true,

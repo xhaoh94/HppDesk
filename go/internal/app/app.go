@@ -1136,7 +1136,7 @@ func describeUpdateError(raw string) string {
 		{"DOWNLOAD_TOO_LARGE", "安装包大小异常，已停止下载"},
 		{"DOWNLOAD_FAILED", "安装包下载失败，请检查网络后重试"},
 		{"INSTALL_FILE_MISSING", "安装包已失效，请重新下载"},
-		{"INSTALL_PERMISSION_REQUIRED", "请先允许 hppdesk 安装未知应用"},
+		{"INSTALL_PERMISSION_REQUIRED", "请先允许 HppDesk 安装未知应用"},
 		{"UPDATE_REQUEST_INVALID", "更新请求无效，请稍后重试"},
 		{"UPDATE_METADATA_INVALID", "更新信息格式异常，请稍后重试"},
 	}

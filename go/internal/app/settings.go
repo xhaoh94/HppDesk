@@ -345,7 +345,7 @@ func (a *App) updateCard(stage int, info *core.AppUpdate, progress int, updateEr
 			status = "更新包已下载，点击「安装更新」安装新版本"
 		}
 	case UpdatePermission:
-		status = "需要允许 hppdesk 安装未知应用，授权后返回再点「安装更新」"
+		status = "需要允许 HppDesk 安装未知应用，授权后返回再点「安装更新」"
 	case UpdateError:
 		if updateErr != "" {
 			status = updateErr

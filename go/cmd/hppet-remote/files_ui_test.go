@@ -16,7 +16,7 @@ func TestFilesViewerLayout(t *testing.T) {
 	tt := ui.NewTester(v.view, 1120, 720)
 	defer tt.Close()
 	tt.Frame()
-	for _, text := range []string{"hppdesk", "传输文件", "archlinux", "显示密码", "验证并连接", "关闭连接窗口"} {
+	for _, text := range []string{"HppDesk", "传输文件", "archlinux", "显示密码", "验证并连接", "关闭连接窗口"} {
 		if !tt.HasText(text) {
 			t.Fatalf("登录页缺少 %q: %v", text, tt.Texts())
 		}

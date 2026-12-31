@@ -418,7 +418,7 @@ func (a *App) sidebar() {
 	ui.Column().Style(sideStyle).Children(func() {
 		ui.Row().DragWindow().Style(s.Of(s.Width(s.Fill), s.Height(48), s.Padding(0, 16), s.Gap(10), s.Align(s.Center))).Children(func() {
 			ui.Image(sidebarBrandIcon()).Fit(ui.Contain).Style(s.Of(s.Width(24), s.Height(24), s.NoShrink(true)))
-			ui.Text("hppdesk").Style(s.Of(s.FontSize(14.5), s.FontWeight(s.Semibold)))
+			ui.Text("HppDesk").Style(s.Of(s.FontSize(14.5), s.FontWeight(s.Semibold)))
 		})
 
 		ui.Column().Style(s.Width(s.Fill), s.Padding(8, 8, 0, 8), s.Gap(2)).Children(func() {

@@ -147,7 +147,7 @@ FunctionEnd
     SetSilent silent
     ${If} $HpTarget == ""
       ; 便携或损坏的卸载项不能让自动升级悄悄另装一份。
-      !insertmacro HpStop 2 "找不到原安装目录。请退出 hppdesk，手动运行安装程序并选择原目录。"
+      !insertmacro HpStop 2 "找不到原安装目录。请退出 HppDesk，手动运行安装程序并选择原目录。"
     ${EndIf}
   ${EndIf}
   ${If} $HpTarget != ""
@@ -175,7 +175,7 @@ Function ${Prefix}HpWaitFile
     Sleep 200
     Goto retry
   locked:
-    !insertmacro HpStop 3 "无法替换 $0，请退出托盘中的 hppdesk 并检查目录写入权限。"
+    !insertmacro HpStop 3 "无法替换 $0，请退出托盘中的 HppDesk 并检查目录写入权限。"
   available:
     Pop $2
     Pop $1
@@ -240,7 +240,7 @@ Section "-HppetPrepare"
     ${OrIf} ${FileExists} "$INSTDIR\hppdesk.exe"
     ${OrIf} ${FileExists} "$INSTDIR\hppet.exe"
     ${OrIf} ${FileExists} "$INSTDIR\hppet-desktop.exe"
-      !insertmacro HpStop 2 "此目录已有其他安装，请选择空目录或 hppdesk 的原安装目录。"
+      !insertmacro HpStop 2 "此目录已有其他安装，请选择空目录或 HppDesk 的原安装目录。"
     ${EndIf}
     StrCpy $HpTarget "$INSTDIR"
     ClearErrors
@@ -337,7 +337,7 @@ SectionEnd
   Delete "${Dir}\.mygo-files"
 !macroend
 
-; 只有 hppdesk 的 MyGo 文件清单才表示外置图标属于本程序。
+; 只有 HppDesk 的 MyGo 文件清单才表示外置图标属于本程序。
 !macro HpCleanInstalledResources Dir
   ClearErrors
   FileOpen $R5 "${Dir}\.mygo-files" r
@@ -568,7 +568,7 @@ FunctionEnd
     ExecWait '"$INSTDIR\hppdesk.exe" --install-windows-unlock' $0
     ${If} ${Errors}
     ${OrIf} $0 != 0
-      DetailPrint "Windows 系统解锁组件未安装，稍后可由管理员启动 hppdesk 重试。"
+      DetailPrint "Windows 系统解锁组件未安装，稍后可由管理员启动 HppDesk 重试。"
     ${EndIf}
   ${EndIf}
   ${If} $HpRestart == 1
@@ -576,14 +576,14 @@ FunctionEnd
     ClearErrors
     Exec '"$INSTDIR\hppdesk.exe"'
     ${If} ${Errors}
-      !insertmacro HpStop 5 "安装完成，请手动启动 hppdesk。"
+      !insertmacro HpStop 5 "安装完成，请手动启动 HppDesk。"
     ${EndIf}
   ${Else}
     ClearErrors
     ExecWait '"$INSTDIR\hppdesk.exe" --sync-autostart' $0
     ${If} ${Errors}
     ${OrIf} $0 != 0
-      MessageBox MB_ICONEXCLAMATION|MB_OK "开机自启未迁移，请用管理员身份启动 hppdesk 完成修复。" /SD IDOK
+      MessageBox MB_ICONEXCLAMATION|MB_OK "开机自启未迁移，请用管理员身份启动 HppDesk 完成修复。" /SD IDOK
       SetErrorLevel 5
     ${EndIf}
   ${EndIf}

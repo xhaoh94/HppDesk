@@ -147,7 +147,7 @@ class CredentialTile final
     return S_OK;
   }
   IFACEMETHODIMP GetStringValue(DWORD id, LPWSTR* value) override {
-    return id == 0 ? SHStrDupW(L"hppdesk", value) : E_INVALIDARG;
+    return id == 0 ? SHStrDupW(L"HppDesk", value) : E_INVALIDARG;
   }
   IFACEMETHODIMP GetSubmitButtonValue(DWORD id, DWORD* adjacent) override {
     if (id != 1) return E_INVALIDARG;
@@ -323,7 +323,7 @@ class Provider final
     if (!desc) return E_OUTOFMEMORY;
     *desc = {id, id == 0 ? CPFT_LARGE_TEXT : CPFT_SUBMIT_BUTTON, nullptr,
              GUID_NULL};
-    const auto hr = SHStrDupW(id == 0 ? L"hppdesk" : L"确定", &desc->pszLabel);
+    const auto hr = SHStrDupW(id == 0 ? L"HppDesk" : L"确定", &desc->pszLabel);
     if (FAILED(hr))
       CoTaskMemFree(desc);
     else

@@ -79,7 +79,7 @@ func (v *fileViewer) loginPanel() {
 		Draw(loginBackdrop).Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Gap(14)).Children(func() {
 			ui.Image(viewerBrandIcon()).Fit(ui.Contain).Style(s.Of(s.Width(38), s.Height(38), s.NoShrink(true)))
-			ui.Text("hppdesk").Style(s.FontWeight(s.Bold), s.FontSize(22), s.TextColor(loginInk))
+			ui.Text("HppDesk").Style(s.FontWeight(s.Bold), s.FontSize(22), s.TextColor(loginInk))
 			ui.Box().Style(s.Width(1), s.Height(22), s.MarginLeft(6), s.Background(s.Hex("#acb7cd")))
 			ui.Text("传输文件").Style(s.FontSize(18), s.TextColor(loginMuted))
 		})

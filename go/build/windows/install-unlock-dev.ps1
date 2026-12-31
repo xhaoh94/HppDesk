@@ -52,4 +52,4 @@ if ($LASTEXITCODE -ne 0 -or ($reg -notmatch [regex]::Escape($target))) {
     throw "Provider 文件已复制，但 64 位 CLSID 注册项未指向：$target"
 }
 Write-Host "Windows Credential Provider 已安装并注册：$target"
-Write-Host '请重启 hppdesk；随后在远程访问设置中检查系统密码解锁能力。'
+Write-Host '请重启 HppDesk；随后在远程访问设置中检查系统密码解锁能力。'

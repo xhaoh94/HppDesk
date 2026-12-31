@@ -29,7 +29,7 @@ chmod 700 "$dst/start"
 cat > "$HOME/.local/share/applications/com.hplusplus.hppdesk.dev.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
-Name=hppdesk Dev
+Name=HppDesk Dev
 Exec="$dst/start"
 Icon=$dst/icon.png
 Terminal=false
@@ -39,17 +39,17 @@ DESKTOP
 cat > "$HOME/.local/share/applications/hppet-remote.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
-Name=hppdesk 远程桌面
+Name=HppDesk 远程桌面
 Exec="$dst/start"
 Icon=$dst/icon.png
 Terminal=false
 NoDisplay=true
 StartupWMClass=hppet-remote
 DESKTOP
-echo "已安装 hppdesk Dev 到 $dst"
+echo "已安装 HppDesk Dev 到 $dst"
 if [[ ${1:-} == --start ]]; then
     if [[ -z ${WAYLAND_DISPLAY:-} ]]; then
-        echo '请在虚拟机的 Wayland 桌面打开 hppdesk Dev。' >&2
+        echo '请在虚拟机的 Wayland 桌面打开 HppDesk Dev。' >&2
         exit 1
     fi
     exec "$dst/start"

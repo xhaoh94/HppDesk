@@ -51,7 +51,7 @@ func main() {
 		// Android 没有托盘与单实例锁：窗口常驻由系统生命周期管理。
 		mygo.App.WhenReady(func() {
 			win := mygo.NewWindow(mygo.WindowOptions{
-				Title:   "hppdesk",
+				Title:   "HppDesk",
 				Content: ui.View(a.View),
 			})
 			a.SetWindow(win)
@@ -126,7 +126,7 @@ func main() {
 	mygo.App.WhenReady(func() {
 		startupW, startupH = fitWindowToWorkArea(startupW, startupH)
 		win = mygo.NewWindow(mygo.WindowOptions{
-			Title:             "hppdesk",
+			Title:             "HppDesk",
 			Width:             startupW,
 			Height:            startupH,
 			MinWidth:          760,
@@ -169,7 +169,7 @@ func main() {
 		tray, err := mygo.NewTray(mygo.TrayOptions{
 			ID:             "main",
 			Icon:           trayIcon,
-			Title:          "hppdesk",
+			Title:          "HppDesk",
 			IconIsTemplate: false,
 		})
 		if err != nil {
@@ -197,7 +197,7 @@ func main() {
 			}},
 			toggleItem,
 			mygo.Separator(),
-			{Label: "退出 hppdesk", Click: func(*mygo.MenuItem, *mygo.Window) {
+			{Label: "退出 HppDesk", Click: func(*mygo.MenuItem, *mygo.Window) {
 				a.Quit()
 			}},
 		})
