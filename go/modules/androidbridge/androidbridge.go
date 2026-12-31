@@ -66,8 +66,11 @@ type Bridge interface {
 	Restart() (string, error)
 	// ExportScript 复制到剪贴板（copy=true）或通过系统文件选择器保存（copy=false）。
 	ExportScript(script string, copy bool) (bool, error)
-	// DownloadUpdate 把更新包交给系统下载管理器下载，完成后校验并打开安装器。
+	// DownloadUpdate 把更新包交给系统下载管理器下载；返回包含 ok/id/error 的 JSON。
 	DownloadUpdate(url string, sha256 string, version string) (string, error)
+	// UpdateDownloadStatus 返回系统下载管理器中的更新状态 JSON：
+	// state/progress/downloaded/total/version/path/error。
+	UpdateDownloadStatus() (string, error)
 	// InstallApk 打开系统安装器安装指定 APK 文件。
 	InstallApk(path string) (string, error)
 	// SubscribeEvents 订阅 VPN 服务组件推送的事件 JSON（内核事件与状态变化），

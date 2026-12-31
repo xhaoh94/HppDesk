@@ -1162,6 +1162,15 @@ func AndroidDownloadUpdate(url, sha256Hex, version string) (string, error) {
 	return bridge.DownloadUpdate(url, sha256Hex, version)
 }
 
+// AndroidUpdateDownloadStatus 查询系统下载管理器中的更新包下载进度与结果。
+func AndroidUpdateDownloadStatus() (string, error) {
+	bridge, err := androidBridge()
+	if err != nil {
+		return "", err
+	}
+	return bridge.UpdateDownloadStatus()
+}
+
 // AndroidInstallApk 打开系统安装器安装指定 APK。
 func AndroidInstallApk(path string) (string, error) {
 	bridge, err := androidBridge()

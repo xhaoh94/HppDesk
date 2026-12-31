@@ -1,8 +1,8 @@
 package hppet.modules.androidbridge
 
 import android.app.Activity
-import android.app.DownloadManager
 import android.content.BroadcastReceiver
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -18,7 +18,6 @@ import com.hplusplus.hppdesk.VpnController
 import dev.mygo.Native
 import org.json.JSONObject
 import java.io.File
-import java.security.MessageDigest
 
 // Android 侧的原生模块实现：复用 0.2 的 VpnController / VpnBridgeClient 管理独立
 // VPN 服务包，并补齐系统下载管理器、安装器与触摸设置入口。
@@ -30,14 +29,6 @@ private object BridgeHost {
 
     @Volatile
     private var controller: VpnController? = null
-
-    @Volatile
-    private var downloadReceiver: BroadcastReceiver? = null
-
-    @Volatile
-    private var pendingUpdate: PendingUpdate? = null
-
-    private data class PendingUpdate(val id: Long, val version: String, val sha256: String)
 
     fun ensureController(): VpnController {
         controller?.let { return it }
@@ -55,129 +46,70 @@ private object BridgeHost {
 
     fun activity(): Activity = Native.activity ?: error("应用尚未初始化")
 
-    fun downloadUpdate(url: String, sha256: String, version: String): String {
-        val activity = activity()
-        val manager = activity.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-        val name = "hppet-$version.apk"
-        val dir = activity.getExternalFilesDir(null) ?: activity.filesDir
-        val file = File(dir, name)
-        if (file.exists()) file.delete()
-        val request = DownloadManager.Request(Uri.parse(url))
-            .setTitle("HppDesk $version")
-            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            .setDestinationInExternalFilesDir(activity, null, name)
-            .setAllowedOverMetered(true)
-        val id = manager.enqueue(request)
-        pendingUpdate = PendingUpdate(id, version, sha256)
-        watchDownload(activity, id)
-        return JSONObject().put("ok", true).put("id", id).toString()
-    }
+    fun downloadUpdate(url: String, sha256: String, version: String): String =
+        UpdateDownloader.download(url, sha256, version)
 
-    private fun watchDownload(activity: Activity, id: Long) {
-        if (downloadReceiver != null) return
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) {
-                if (intent.action != DownloadManager.ACTION_DOWNLOAD_COMPLETE) return
-                if (intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L) != id) return
-                finishDownload(activity)
-            }
-        }
-        val filter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            activity.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
-        } else {
-            activity.registerReceiver(receiver, filter)
-        }
-        downloadReceiver = receiver
-    }
-
-    private fun finishDownload(activity: Activity) {
-        // 下载可能比页面活得久：Activity 已经销毁时不要拿它去启动安装器。
-        if (activity.isFinishing || activity.isDestroyed) return
-        val pending = pendingUpdate ?: return
-        pendingUpdate = null
-        val manager = activity.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-        val status = manager.query(DownloadManager.Query().setFilterById(pending.id))?.use { cursor ->
-            if (cursor.moveToFirst()) {
-                cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
-            } else {
-                -1
-            }
-        } ?: -1
-        if (status != DownloadManager.STATUS_SUCCESSFUL) {
-            Log.w(TAG, "update download failed: status=$status")
-            return
-        }
-        val dir = activity.getExternalFilesDir(null) ?: activity.filesDir
-        val file = File(dir, "hppet-${pending.version}.apk")
-        val digest = sha256Hex(file)
-        if (pending.sha256.isNotEmpty() && digest != pending.sha256.lowercase()) {
-            Log.w(TAG, "update sha256 mismatch: $digest")
-            file.delete()
-            return
-        }
-        installApk(file.absolutePath)
-    }
+    fun updateDownloadStatus(): String = UpdateDownloader.status()
 
     fun installApk(path: String): String {
-        val activity = activity()
         val file = File(path)
-        if (!file.isFile) {
-            return JSONObject().put("ok", false).put("error", "更新包不存在").toString()
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-            !activity.packageManager.canRequestPackageInstalls()
-        ) {
-            activity.startActivity(
-                Intent(
-                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    Uri.parse("package:${activity.packageName}"),
-                ),
-            )
+        if (!file.isFile || file.length() == 0L) {
             return JSONObject()
                 .put("ok", false)
-                .put("status", "permission")
-                .put("error", "需要允许安装未知应用")
+                .put("error", "更新包不存在，请重新下载")
                 .toString()
         }
-        return try {
-            val uri = FileProvider.getUriForFile(
-                activity,
-                "${activity.packageName}.mygo.files",
-                file,
-            )
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return Native.onMain {
+            val activity = Native.activity
+                ?: return@onMain JSONObject()
+                    .put("ok", false)
+                    .put("error", "应用尚未初始化")
+                    .toString()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                !activity.packageManager.canRequestPackageInstalls()
+            ) {
+                try {
+                    activity.startActivity(
+                        Intent(
+                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:${activity.packageName}"),
+                        ),
+                    )
+                    JSONObject()
+                        .put("ok", false)
+                        .put("status", "permission")
+                        .put("error", "需要允许安装未知应用")
+                        .toString()
+                } catch (t: Throwable) {
+                    JSONObject()
+                        .put("ok", false)
+                        .put("error", t.message ?: "打开授权页面失败")
+                        .toString()
+                }
+            } else {
+                try {
+                    val uri = FileProvider.getUriForFile(
+                        activity,
+                        "${activity.packageName}.mygo.files",
+                        file,
+                    )
+                    val intent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, "application/vnd.android.package-archive")
+                        clipData = ClipData.newRawUri("apk", uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    activity.startActivity(intent)
+                    JSONObject().put("ok", true).put("status", "opened").toString()
+                } catch (t: Throwable) {
+                    JSONObject()
+                        .put("ok", false)
+                        .put("error", t.message ?: "打开安装器失败")
+                        .toString()
+                }
             }
-            activity.startActivity(intent)
-            JSONObject().put("ok", true).put("status", "opened").toString()
-        } catch (t: Throwable) {
-            JSONObject().put("ok", false).put("error", t.message ?: "打开安装器失败").toString()
         }
     }
-
-    fun installApk(file: File) {
-        try {
-            installApk(file.absolutePath)
-        } catch (t: Throwable) {
-            Log.w(TAG, "open update installer failed", t)
-        }
-    }
-
-    private fun sha256Hex(file: File): String = runCatching {
-        val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buffer = ByteArray(64 * 1024)
-            while (true) {
-                val read = input.read(buffer)
-                if (read <= 0) break
-                digest.update(buffer, 0, read)
-            }
-        }
-        digest.digest().joinToString("") { "%02x".format(it) }
-    }.getOrDefault("")
 }
 
 private class GoAndroidBridge : Bridge {
@@ -267,6 +199,12 @@ private class GoAndroidBridge : Bridge {
 
     override fun downloadUpdate(url: String, sha256: String, version: String): String = try {
         BridgeHost.downloadUpdate(url, sha256, version)
+    } catch (t: Throwable) {
+        errorJson(t)
+    }
+
+    override fun updateDownloadStatus(): String = try {
+        BridgeHost.updateDownloadStatus()
     } catch (t: Throwable) {
         errorJson(t)
     }

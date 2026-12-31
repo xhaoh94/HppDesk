@@ -287,7 +287,12 @@ func (a *App) updateCard(stage int, info *core.AppUpdate, progress int, updateEr
 		action = a.downloadUpdate
 	case UpdateDownloading:
 		if a.isAndroid() {
-			label, disabled = "系统下载中", true
+			disabled = true
+			if progress >= 0 {
+				label = fmt.Sprintf("下载中 %d%%", progress)
+			} else {
+				label = "系统下载中"
+			}
 		} else if progress >= 0 {
 			label = fmt.Sprintf("下载中 %d%%", progress)
 		} else {
@@ -300,7 +305,12 @@ func (a *App) updateCard(stage int, info *core.AppUpdate, progress int, updateEr
 		label, primary = "重启应用", true
 		action = a.restartApp
 	case UpdateInstalling:
-		label, disabled = "正在安装", true
+		if a.isAndroid() {
+			label = "正在打开安装器"
+		} else {
+			label = "正在安装"
+		}
+		disabled = true
 	case UpdatePermission:
 		label, primary = "去授权", true
 		action = a.installUpdate
@@ -316,7 +326,11 @@ func (a *App) updateCard(stage int, info *core.AppUpdate, progress int, updateEr
 		}
 	case UpdateDownloading:
 		if a.isAndroid() {
-			status = "已交给系统下载器，进度见通知栏；完成后会自动打开系统安装器"
+			if progress >= 0 {
+				status = fmt.Sprintf("正在通过系统下载管理器下载 %d%%，可切到后台", progress)
+			} else {
+				status = "正在通过系统下载管理器下载，可切到后台"
+			}
 		} else {
 			status = "正在后台下载，可暂时离开此页面"
 		}
@@ -324,14 +338,14 @@ func (a *App) updateCard(stage int, info *core.AppUpdate, progress int, updateEr
 		status = "安装完成，重启应用后生效"
 	case UpdateDownloaded:
 		if a.isAndroid() {
-			status = "更新包已下载，安装时会打开系统安装器"
+			status = "更新包已下载并校验完成，点击「安装更新」打开系统安装器"
 		} else if runtime.GOOS == "windows" {
 			status = "更新包已下载，点击「安装更新」运行安装程序"
 		} else {
 			status = "更新包已下载，点击「安装更新」安装新版本"
 		}
 	case UpdatePermission:
-		status = "需要允许 hppdesk 安装未知应用"
+		status = "需要允许 hppdesk 安装未知应用，授权后返回再点「安装更新」"
 	case UpdateError:
 		if updateErr != "" {
 			status = updateErr

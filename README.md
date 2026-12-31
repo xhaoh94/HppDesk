@@ -267,8 +267,8 @@ Linux 的三种安装包各自使用独立更新通道，避免互相覆盖：
 
 - 更新包来自 GitHub Release 中最新的 `app-v*` 正式版本
 - 优先使用 `hppet-android-universal-release.apk`；没有时按设备 ABI 回退到 `hppet-android-arm64-release.apk` / `hppet-android-x86_64-release.apk`
-- 下载在应用内完成并写入应用私有目录，完成后校验 Release 资产公布的 SHA-256
-- 安装时打开系统安装器，首次需要允许 hppet 安装未知应用
+- 下载交给系统下载管理器在后台完成，应用内同步显示下载进度；完成后校验 Release 资产公布的 SHA-256，并复制到应用私有目录 `files/updates`
+- 点击「安装更新」打开系统安装器，首次需要允许 hppet 安装未知应用；安装包保留在私有目录，不会被系统下载器或外部存储清理删掉
 - 发布新版本时必须同步更新 `go/mygo.json` 的 `version` 与 `android.versionCode`；为兼容 0.2.x 的旧 `versionCode`，使用 `major×1000000 + minor×10000 + patch×100`（例如 0.3.0 为 `30000`），否则 Android 会按降级拒绝覆盖安装
 - `go/mygo.json` 的 `android.launcherAlias` 固定为旧版启动入口 `dev.cpui.CpuiActivity`，用于保留并刷新 0.2.x 桌面快捷方式的名称和图标，避免升级后仍显示旧名称或出现重复图标
 

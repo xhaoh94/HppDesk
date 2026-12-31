@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -103,6 +104,8 @@ type App struct {
 	UpdateInfo        *ui.Signal[*core.AppUpdate]
 	UpdateProgress    *ui.Signal[int]
 	UpdateError       *ui.Signal[string]
+	updateStop        chan struct{}
+	androidUpdatePath string
 	Maximized         *ui.Signal[bool]
 	ProfileDrag       *ui.Signal[profileDragState]
 
@@ -418,6 +421,7 @@ func (a *App) StartPolling() {
 	}()
 
 	ui.OnCleanup(func() {
+		a.stopAndroidUpdateWatch()
 		a.resetRemote()
 		a.mu.Lock()
 		a.closed = true
@@ -1199,6 +1203,11 @@ func (a *App) checkUpdate(manual bool) {
 				return
 			}
 			a.UpdateInfo.Set(info)
+			switch a.UpdateStageS.Peek() {
+			case UpdateDownloading, UpdateDownloaded, UpdateInstalling, UpdatePermission:
+				// 保留正在下载或待安装的阶段，避免检查结果把界面降回“有新版本”。
+				return
+			}
 			a.UpdateStageS.Set(UpdateAvailable)
 			if !manual && a.notifiedUpdateVer != info.Version {
 				a.notifiedUpdateVer = info.Version
@@ -1218,32 +1227,49 @@ func (a *App) downloadUpdate() {
 		return
 	}
 	a.UpdateStageS.Set(UpdateDownloading)
-	a.UpdateProgress.Set(0)
 	a.UpdateError.Set("")
 	if a.isAndroid() {
-		// 交给系统下载管理器：后台/锁屏继续下载，完成后由 Kotlin 校验并打开安装器。
+		// 交给系统下载管理器：后台/锁屏继续下载；界面轮询下载进度，完成后由
+		// Kotlin 校验并复制到应用私有目录，等用户点击“安装更新”再打开安装器。
+		a.UpdateProgress.Set(-1)
+		a.androidUpdatePath = ""
+		stop := a.beginAndroidUpdateWatch()
 		go func() {
 			raw, err := core.AndroidDownloadUpdate(info.URL, info.SHA256, info.Version)
-			a.postToUI(func() {
-				if err != nil {
+			if err != nil {
+				a.postToUI(func() {
+					if a.updateStop != stop {
+						return
+					}
 					a.UpdateStageS.Set(UpdateError)
 					a.UpdateError.Set(describeUpdateError(err.Error()))
-					return
-				}
-				ok, msg := parseBridgeResult(raw)
-				if ok {
-					a.notify("已交给系统下载，进度见通知栏")
-				} else {
+				})
+				return
+			}
+			ok, msg := parseBridgeResult(raw)
+			if !ok {
+				a.postToUI(func() {
+					if a.updateStop != stop {
+						return
+					}
 					if msg == "操作失败" {
 						msg = "启动系统下载失败"
 					}
 					a.UpdateStageS.Set(UpdateError)
 					a.UpdateError.Set(msg)
+				})
+				return
+			}
+			a.postToUI(func() {
+				if a.updateStop == stop {
+					a.notify("已开始系统下载，可在设置中查看进度")
 				}
 			})
+			a.pollAndroidUpdate(stop)
 		}()
 		return
 	}
+	a.UpdateProgress.Set(0)
 	go func() {
 		dest, err := core.DownloadUpdate(a.DataDir, info, func(done, total int64) {
 			if total <= 0 {
@@ -1279,10 +1305,239 @@ func (a *App) downloadUpdate() {
 	}()
 }
 
+type androidUpdateStatus struct {
+	OK         bool   `json:"ok"`
+	State      string `json:"state"`
+	Progress   int    `json:"progress"`
+	Downloaded int64  `json:"downloaded"`
+	Total      int64  `json:"total"`
+	Version    string `json:"version"`
+	Path       string `json:"path"`
+	Error      string `json:"error"`
+}
+
+func parseAndroidUpdateStatus(raw string) (androidUpdateStatus, error) {
+	var status androidUpdateStatus
+	if err := json.Unmarshal([]byte(raw), &status); err != nil {
+		return status, fmt.Errorf("解析安卓更新状态失败：%w", err)
+	}
+	if !status.OK {
+		if status.Error == "" {
+			status.Error = "读取安卓更新状态失败"
+		}
+		return status, errors.New(status.Error)
+	}
+	return status, nil
+}
+
+// androidUpdatePercent 返回 0..100；总大小未知时返回 -1 表示不确定进度。
+func androidUpdatePercent(status androidUpdateStatus) int {
+	if status.State == "ready" || status.State == "verifying" {
+		return 100
+	}
+	if status.Total > 0 {
+		pct := int(status.Downloaded * 100 / status.Total)
+		if pct < 0 {
+			return 0
+		}
+		if pct > 100 {
+			return 100
+		}
+		return pct
+	}
+	if status.Progress >= 0 {
+		if status.Progress > 100 {
+			return 100
+		}
+		return status.Progress
+	}
+	return -1
+}
+
+func (a *App) stopAndroidUpdateWatch() {
+	if a.updateStop != nil {
+		close(a.updateStop)
+		a.updateStop = nil
+	}
+}
+
+func (a *App) beginAndroidUpdateWatch() <-chan struct{} {
+	a.stopAndroidUpdateWatch()
+	stop := make(chan struct{})
+	a.updateStop = stop
+	return stop
+}
+
+func (a *App) pollAndroidUpdate(stop <-chan struct{}) {
+	ticker := time.NewTicker(350 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-ticker.C:
+		}
+		raw, err := core.AndroidUpdateDownloadStatus()
+		if err != nil {
+			continue
+		}
+		status, err := parseAndroidUpdateStatus(raw)
+		if err != nil {
+			if status.Error != "" {
+				msg := status.Error
+				a.postToUI(func() {
+					if a.updateStop != stop || a.UpdateStageS.Peek() != UpdateDownloading {
+						return
+					}
+					a.UpdateStageS.Set(UpdateError)
+					a.UpdateError.Set(msg)
+				})
+				return
+			}
+			continue
+		}
+		switch status.State {
+		case "downloading", "verifying":
+			pct := androidUpdatePercent(status)
+			a.postToUI(func() {
+				if a.updateStop != stop || a.UpdateStageS.Peek() != UpdateDownloading {
+					return
+				}
+				if a.UpdateProgress.Peek() != pct {
+					a.UpdateProgress.Set(pct)
+				}
+			})
+		case "ready":
+			path := status.Path
+			a.postToUI(func() {
+				if a.updateStop != stop || a.UpdateStageS.Peek() != UpdateDownloading {
+					return
+				}
+				a.androidUpdatePath = path
+				a.UpdateProgress.Set(100)
+				a.UpdateError.Set("")
+				a.UpdateStageS.Set(UpdateDownloaded)
+			})
+			return
+		case "failed":
+			msg := status.Error
+			if msg == "" {
+				msg = "下载更新包失败，请稍后重试"
+			}
+			a.postToUI(func() {
+				if a.updateStop != stop || a.UpdateStageS.Peek() != UpdateDownloading {
+					return
+				}
+				a.UpdateStageS.Set(UpdateError)
+				a.UpdateError.Set(msg)
+			})
+			return
+		}
+	}
+}
+
+// restoreAndroidUpdate 在应用进程被系统回收后恢复尚未完成的系统下载或待安装包。
+func (a *App) restoreAndroidUpdate() {
+	if !a.isAndroid() {
+		return
+	}
+	go func() {
+		raw, err := core.AndroidUpdateDownloadStatus()
+		if err != nil {
+			return
+		}
+		status, err := parseAndroidUpdateStatus(raw)
+		if err != nil || status.State == "" || status.State == "none" {
+			return
+		}
+		version := status.Version
+		path := status.Path
+		switch status.State {
+		case "downloading", "verifying":
+			pct := androidUpdatePercent(status)
+			a.postToUI(func() {
+				switch a.UpdateStageS.Peek() {
+				case UpdateDownloaded, UpdateInstalling, UpdatePermission:
+					return
+				}
+				if version != "" {
+					if info := a.UpdateInfo.Peek(); info == nil || info.Version != version {
+						a.UpdateInfo.Set(&core.AppUpdate{Version: version})
+					}
+				}
+				a.UpdateStageS.Set(UpdateDownloading)
+				a.UpdateError.Set("")
+				a.UpdateProgress.Set(pct)
+				stop := a.beginAndroidUpdateWatch()
+				go a.pollAndroidUpdate(stop)
+			})
+		case "ready":
+			a.postToUI(func() {
+				switch a.UpdateStageS.Peek() {
+				case UpdateDownloading, UpdateDownloaded, UpdateInstalling, UpdatePermission:
+					return
+				}
+				if version != "" {
+					if info := a.UpdateInfo.Peek(); info == nil || info.Version != version {
+						a.UpdateInfo.Set(&core.AppUpdate{Version: version})
+					}
+				}
+				a.androidUpdatePath = path
+				a.UpdateProgress.Set(100)
+				a.UpdateError.Set("")
+				a.UpdateStageS.Set(UpdateDownloaded)
+			})
+		}
+	}()
+}
+
 func (a *App) installUpdate() {
 	if a.isAndroid() {
-		// Android 更新由系统下载器完成后自动打开安装器。
 		a.UpdateError.Set("")
+		if a.UpdateStageS.Peek() == UpdateInstalling {
+			return
+		}
+		path := a.androidUpdatePath
+		if path == "" {
+			a.UpdateStageS.Set(UpdateError)
+			a.UpdateError.Set("更新包不存在，请重新下载")
+			return
+		}
+		a.UpdateStageS.Set(UpdateInstalling)
+		go func() {
+			raw, err := core.AndroidInstallApk(path)
+			a.postToUI(func() {
+				if err != nil {
+					a.UpdateStageS.Set(UpdateError)
+					a.UpdateError.Set(err.Error())
+					return
+				}
+				var res map[string]any
+				if json.Unmarshal([]byte(raw), &res) != nil {
+					a.UpdateStageS.Set(UpdateError)
+					a.UpdateError.Set("解析系统安装结果失败")
+					return
+				}
+				ok, _ := res["ok"].(bool)
+				status, _ := res["status"].(string)
+				msg, _ := res["error"].(string)
+				switch {
+				case ok:
+					a.UpdateStageS.Set(UpdateDownloaded)
+					a.UpdateError.Set("")
+					a.notify("已打开系统安装器，请按提示完成安装")
+				case status == "permission":
+					a.UpdateStageS.Set(UpdatePermission)
+					a.UpdateError.Set(msg)
+				default:
+					if msg == "" {
+						msg = "打开系统安装器失败"
+					}
+					a.UpdateStageS.Set(UpdateError)
+					a.UpdateError.Set(msg)
+				}
+			})
+		}()
 		return
 	}
 	info := a.UpdateInfo.Peek()
@@ -1352,6 +1607,7 @@ func (a *App) RunStartupTasks() {
 		a.Prefs.LastVersion = &v
 		a.savePrefs()
 	}
+	a.restoreAndroidUpdate()
 	a.checkUpdate(false)
 
 	p := a.autoConnectProfile()
