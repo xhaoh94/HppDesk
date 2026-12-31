@@ -36,13 +36,13 @@ func RelaunchAsAdminUI() error {
 	return relaunchAsAdmin(false, true)
 }
 
-// SHELLEXECUTEINFOW 的指针字段按平台字长对齐。
-// 注意 fMask 是 ULONG_PTR：x64 下必须占满 8 字节，否则从 fMask 起所有字段
-// 都会错位（之前 mask 声明成 uint32，导致 ShellExecuteExW 读到错误的
-// lpVerb/lpFile，提权重启报 Access is denied）。
+// SHELLEXECUTEINFOW 的布局严格对应 Shellapi.h：
+// cbSize 和 fMask 都是 32 位字段，随后才是 8 字节对齐的 hwnd 等指针字段。
+// 不要把 fMask 扩成 uintptr，否则 x64 下后续字段整体错位，
+// ShellExecuteExW 会返回 ERROR_ACCESS_DENIED。
 type shellExecuteInfo struct {
 	size                              uint32
-	mask                              uintptr
+	mask                              uint32
 	window                            windows.Handle
 	verb, file, parameters, directory *uint16
 	show                              int32
