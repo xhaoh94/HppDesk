@@ -1,23 +1,23 @@
 {
-  "version": "0.3.1",
-  "notes": "HppDesk v0.3.1",
-  "pub_date": "2026-12-31T08:53:57Z",
+  "version": "0.3.0",
+  "notes": "HppDesk v0.3.0",
+  "pub_date": "2026-12-31T13:16:04Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRWW9jU3RQSHpiUXhJNFpIYUtiaGtRbUMwY0JqekU1S2I0eDNQNmJBaFZscHMrSm5EbkNmOHl6MlVFbE1PN2lBOHZ4d3hwYlE5RlJScnNjamJYc3pvQ1B0enptcXU5eVFRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NzA3MTAwCWZpbGU6aHBwZXQtc2V0dXAtMC4zLjEtYW1kNjQuZXhlCllwK21KbmRIbHBjRFBlL2ZTVkoyK1diU3JLQ1NFMERLczhMWnZIK09Ld0ZFRkdrd25qMVhiMThDbnZvRTltRmZHMExTd20rN3RUdFUyT0xiR1BXK0F3PT0K",
-      "url": "https://github.com/xhaoh94/HppDesk/releases/download/app-v0.3.1/hppet-setup-0.3.1-amd64.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRWW9jU3RQSHpiUTVBc292aFkrckUwekgwTStoV1dQOW54bTFCQlBhc3dwRk5lOXdXZ3lGVGE4TFVLemsyYkxIOTRmbHhqQUpRSUEyeVFUNEswVFdyTEJTZmF5ZUxsNXc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NzIyODQyCWZpbGU6aHBwZXQtc2V0dXAtMC4zLjAtYW1kNjQuZXhlCnAxZWpxWm41VGNBSzRUYTdrcjlhV1dlYkxnZ09UR3hKL0RKc3FsMktZbEtZSE0yYUJuOHo3anBPRUFwVzNpcW5ENEZDVHNUOTFOWXZET3grWTcxM0RRPT0K",
+      "url": "https://github.com/xhaoh94/HppDesk/releases/download/app-v0.3.0/hppet-setup-0.3.0-amd64.exe"
     },
     "linux-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRWW9jU3RQSHpiUTdVa09XYVVNbWk2NjhRWnpDZEZPT3VBUVlaL0pwdW82TGgwWGtveHArT0JiS3ovTHozSjdqMmpXSk9zMGhzT2ZpcmU4VituOUhDUDgzUDczTUZqU3dBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NzA2OTc3CWZpbGU6aHBwZXQtbGludXgteDg2XzY0LkFwcEltYWdlClBuQitXc1NBdFZxZ3NmMEVvTHphUHRPeC90QnBZb1NoUW03RVI3TXJmVmVlUVdsRTZRQUpNS29qMnh4VUFLOFFndmczNktLQ1FoZU5kd3l1bE1ZWEFRPT0K",
-      "url": "https://github.com/xhaoh94/HppDesk/releases/download/app-v0.3.1/hppet-linux-x86_64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRWW9jU3RQSHpiUTZEZTc5ZUg3bTJMMW9IWWRJY3pHZ0IxNkVXc1pja0V6ZXdvcHh4RExqME5Ka243SEpaRHZncm1Cai9yM0FjK0JwWW9YQ1dVQ1l2alB0N09WNEVZWFFNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NzIyODM0CWZpbGU6aHBwZXQtbGludXgteDg2XzY0LkFwcEltYWdlCmVWeWZzY2daNnA5Rk1aUFhPU0ljTlRjS0dLd1NUclVZZVRmWE01MEg1NnU3cUZia1RpSmJDbTRjRlQxMms4L3pMcXJoN204RUJxLzg3cTdtR0FlZEJ3PT0K",
+      "url": "https://github.com/xhaoh94/HppDesk/releases/download/app-v0.3.0/hppet-linux-x86_64.AppImage"
     },
     "linux-x86_64-lite": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRWW9jU3RQSHpiUTl3YWNadUdxK0pmWUNVbmNaZ3ZNQTk5L2lQUkVJMWxUUG9hc2FLMWxJZ0IzWnh6L0duQVg4WTJZbDNlUXRuK1Y1ZkZpMlhISWJVN3dLNFN4ZkVsV3dBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NzA2OTc3CWZpbGU6aHBwZXQtbGludXgteDg2XzY0LWxpdGUuQXBwSW1hZ2UKWGFOTFlHQlYvSmN0bXJGeTZkU3JSZ3l0eUg4OFp3ODNpaTFTU0VTcVlRZ0xTeEJ6N2pKem5YcEJFSzVvRVZnam15Y1loRnoyL3FhdDlaZXNkcHRaQ1E9PQo=",
-      "url": "https://github.com/xhaoh94/HppDesk/releases/download/app-v0.3.1/hppet-linux-x86_64-lite.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRWW9jU3RQSHpiUStRUG5yRWRtSVRvQy9RTW1Sbnd6NkpJcVEwQVUvRXhMN3Avb1hTdzI4K1FhSW5FbXllRFd3dXZoTW1aMzFGMUNYL3UyYlFDTDJQN0UvaEUvWk43b1FVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NzIyODM1CWZpbGU6aHBwZXQtbGludXgteDg2XzY0LWxpdGUuQXBwSW1hZ2UKZGpQa1NabS9iYWxUK2UvVUtZck1SSzVsQ3k3akpzQjY5YlFYSm5MMGZHUEp5c1FhMnZadnhkaEtXLy9RTTVVMG9ERFlWSFR0emhVb2Nnc2czOE1qQ1E9PQo=",
+      "url": "https://github.com/xhaoh94/HppDesk/releases/download/app-v0.3.0/hppet-linux-x86_64-lite.AppImage"
     },
     "linux-x86_64-tar": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRWW9jU3RQSHpiUTVMRDE5OWhLYzljV3BGWkZyRy9PMTh6aTdPSGV4eXVGSldrRXdPeFZOR2FuNHRsL1poNWs5MlREN3lhdCszL0FtSWNlT3BrQTRXQ2xZZ1R5V2VIL1FZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NzA2OTc3CWZpbGU6aHBwZXQtMC4zLjEtbGludXgtYW1kNjQudGFyLmd6CmJDUjNFMXI0SFBZeEZJaGlYVmxtNXhwVnFPVW56YzZWT1UrcTl1aFZrR2RTT0xGbUV1Rmkybm40cHp4SVNwV1lTY244U2FrMzJZMGpMNktvMnY2VUR3PT0K",
-      "url": "https://github.com/xhaoh94/HppDesk/releases/download/app-v0.3.1/hppet-0.3.1-linux-amd64.tar.gz"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRWW9jU3RQSHpiUTNERHYyT0t5NGVXYmRoeWFOeTNvSWh1bWZFY1pqWFZqK2t2dGV1UlJ6TzdodnlNQ3V1RDJDbkM5dzZDY251ZXMvZk00RXBwRnZVNXVwRkRtZE9CT0FrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NzIyODM1CWZpbGU6aHBwZXQtMC4zLjAtbGludXgtYW1kNjQudGFyLmd6CkluZW5UTHV1eGxqZGUrQUNlZlV3dFBCZXhaMlFYRVBQSVJHdHlOenpadEIvaGdVZEl6RUJZdnl2KzJKeml0eG1YU3Y5c3ZNUVQzVkpodVF3Rm40S0RBPT0K",
+      "url": "https://github.com/xhaoh94/HppDesk/releases/download/app-v0.3.0/hppet-0.3.0-linux-amd64.tar.gz"
     }
   }
 }
