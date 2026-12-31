@@ -252,7 +252,12 @@ jobs:
           sed -i "s/hppet-${VERSION}-linux-amd64\.tar\.gz/HppDesk-${VERSION}-linux-amd64.tar.gz/g" ../release-assets/PKGBUILD
           grep -Fq "HppDesk-${VERSION}-linux-amd64.tar.gz" ../release-assets/PKGBUILD
           grep -Fq "HppDesk-\$version-\$target.tar.gz" ../release-assets/install.sh
-          cp "$dir/hppet-256x256.png" "$dir/hppet-512x512.png" ../release-assets/
+          # mygo 按 slug(hppet) 生成图标文件名，发布资产同样改成 HppDesk 前缀，并同步 PKGBUILD 的 source 引用
+          cp "$dir/hppet-256x256.png" "../release-assets/HppDesk-256x256.png"
+          cp "$dir/hppet-512x512.png" "../release-assets/HppDesk-512x512.png"
+          sed -i 's/hppet-256x256\.png/HppDesk-256x256.png/g; s/hppet-512x512\.png/HppDesk-512x512.png/g' ../release-assets/PKGBUILD
+          grep -Fq "HppDesk-256x256.png" ../release-assets/PKGBUILD
+          grep -Fq "HppDesk-512x512.png" ../release-assets/PKGBUILD
           chmod +x ../release-assets/install.sh
 
       - name: Package AppImage
