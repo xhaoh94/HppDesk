@@ -133,7 +133,7 @@ jobs:
           done
           test -f "dist/windows-amd64/hppet-setup-${VERSION}-amd64.exe"
           mkdir -p ../release-assets
-          cp "dist/windows-amd64/hppet-setup-${VERSION}-amd64.exe" ../release-assets/
+          cp "dist/windows-amd64/hppet-setup-${VERSION}-amd64.exe" "../release-assets/HppDesk-setup-${VERSION}-amd64.exe"
 
       - name: Prepare Windows developer package
         shell: bash
@@ -166,9 +166,9 @@ jobs:
           if (-not $env:TAURI_SIGNING_PRIVATE_KEY) { throw "缺少 TAURI_SIGNING_PRIVATE_KEY secret" }
           npm install -g @tauri-apps/cli@^2
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          tauri signer sign -k "$env:TAURI_SIGNING_PRIVATE_KEY" -p "$env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD" "release-assets/hppet-setup-${env:VERSION}-amd64.exe"
+          tauri signer sign -k "$env:TAURI_SIGNING_PRIVATE_KEY" -p "$env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD" "release-assets/HppDesk-setup-${env:VERSION}-amd64.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (-not (Test-Path "release-assets/hppet-setup-${env:VERSION}-amd64.exe.sig")) {
+          if (-not (Test-Path "release-assets/HppDesk-setup-${env:VERSION}-amd64.exe.sig")) {
             throw "未生成安装包签名文件"
           }
 
@@ -182,7 +182,7 @@ jobs:
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: hppet-windows-x64
+          name: HppDesk-windows-x64
           path: release-assets/*
           if-no-files-found: error
           retention-days: 14
@@ -245,8 +245,13 @@ jobs:
           tar -tzf "$dir/hppet-${VERSION}-linux-amd64.tar.gz" > "$RUNNER_TEMP/linux-tar-files.txt"
           grep -qx hppet-remote "$RUNNER_TEMP/linux-tar-files.txt"
           mkdir -p ../release-assets
-          cp "$dir/hppet-${VERSION}-linux-amd64.tar.gz" ../release-assets/
+          cp "$dir/hppet-${VERSION}-linux-amd64.tar.gz" "../release-assets/HppDesk-${VERSION}-linux-amd64.tar.gz"
           cp "$dir/install.sh" "$dir/PKGBUILD" ../release-assets/
+          # 发布资产改为 HppDesk 前缀，同步 install.sh 与 PKGBUILD 里的压缩包文件名引用
+          sed -i 's/\$name-\$version-\$target\.tar\.gz/HppDesk-$version-$target.tar.gz/g; s/\$name-\$version-<platform>\.tar\.gz/HppDesk-$version-<platform>.tar.gz/g' ../release-assets/install.sh
+          sed -i "s/hppet-${VERSION}-linux-amd64\.tar\.gz/HppDesk-${VERSION}-linux-amd64.tar.gz/g" ../release-assets/PKGBUILD
+          grep -Fq "HppDesk-${VERSION}-linux-amd64.tar.gz" ../release-assets/PKGBUILD
+          grep -Fq "HppDesk-\$version-\$target.tar.gz" ../release-assets/install.sh
           cp "$dir/hppet-256x256.png" "$dir/hppet-512x512.png" ../release-assets/
           chmod +x ../release-assets/install.sh
 
@@ -308,11 +313,11 @@ jobs:
           curl -fsSL -o appimagetool \
             https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x appimagetool
-          APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 ./appimagetool "$app_dir" "release-assets/hppet-linux-x86_64.AppImage"
+          APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 ./appimagetool "$app_dir" "release-assets/HppDesk-linux-x86_64.AppImage"
 
           # 解包核对 AppImage 内的程序与桌面入口
           mkdir -p "$RUNNER_TEMP/appimage-check"
-          (cd "$RUNNER_TEMP/appimage-check" && rm -rf squashfs-root && "$GITHUB_WORKSPACE/release-assets/hppet-linux-x86_64.AppImage" --appimage-extract >/dev/null)
+          (cd "$RUNNER_TEMP/appimage-check" && rm -rf squashfs-root && "$GITHUB_WORKSPACE/release-assets/HppDesk-linux-x86_64.AppImage" --appimage-extract >/dev/null)
           test -x "$RUNNER_TEMP/appimage-check/squashfs-root/AppRun"
           test -x "$RUNNER_TEMP/appimage-check/squashfs-root/usr/bin/hppet"
           test -x "$RUNNER_TEMP/appimage-check/squashfs-root/usr/bin/hppet-remote"
@@ -352,11 +357,11 @@ jobs:
           exec "$HERE/usr/bin/hppet" "$@"
           EOF
           chmod +x "$lite_dir/AppRun" "$lite_dir/usr/bin/hppet" "$lite_dir/usr/bin/hppet-remote"
-          APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 ./appimagetool "$lite_dir" "release-assets/hppet-linux-x86_64-lite.AppImage"
+          APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 ./appimagetool "$lite_dir" "release-assets/HppDesk-linux-x86_64-lite.AppImage"
 
           # 解包核对 lite 包不含内置编解码依赖，并带有独立更新通道标记。
           mkdir -p "$RUNNER_TEMP/appimage-lite-check"
-          (cd "$RUNNER_TEMP/appimage-lite-check" && rm -rf squashfs-root && "$GITHUB_WORKSPACE/release-assets/hppet-linux-x86_64-lite.AppImage" --appimage-extract >/dev/null)
+          (cd "$RUNNER_TEMP/appimage-lite-check" && rm -rf squashfs-root && "$GITHUB_WORKSPACE/release-assets/HppDesk-linux-x86_64-lite.AppImage" --appimage-extract >/dev/null)
           lite_root="$RUNNER_TEMP/appimage-lite-check/squashfs-root"
           test -x "$lite_root/AppRun"
           test -x "$lite_root/usr/bin/hppet"
@@ -380,12 +385,12 @@ jobs:
             exit 1
           fi
           npm install -g @tauri-apps/cli@^2
-          tauri signer sign -k "$TAURI_SIGNING_PRIVATE_KEY" -p "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" release-assets/hppet-linux-x86_64.AppImage
-          test -s release-assets/hppet-linux-x86_64.AppImage.sig
-          tauri signer sign -k "$TAURI_SIGNING_PRIVATE_KEY" -p "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" release-assets/hppet-linux-x86_64-lite.AppImage
-          test -s release-assets/hppet-linux-x86_64-lite.AppImage.sig
-          tauri signer sign -k "$TAURI_SIGNING_PRIVATE_KEY" -p "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" "release-assets/hppet-${VERSION}-linux-amd64.tar.gz"
-          test -s "release-assets/hppet-${VERSION}-linux-amd64.tar.gz.sig"
+          tauri signer sign -k "$TAURI_SIGNING_PRIVATE_KEY" -p "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" release-assets/HppDesk-linux-x86_64.AppImage
+          test -s release-assets/HppDesk-linux-x86_64.AppImage.sig
+          tauri signer sign -k "$TAURI_SIGNING_PRIVATE_KEY" -p "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" release-assets/HppDesk-linux-x86_64-lite.AppImage
+          test -s release-assets/HppDesk-linux-x86_64-lite.AppImage.sig
+          tauri signer sign -k "$TAURI_SIGNING_PRIVATE_KEY" -p "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" "release-assets/HppDesk-${VERSION}-linux-amd64.tar.gz"
+          test -s "release-assets/HppDesk-${VERSION}-linux-amd64.tar.gz.sig"
 
       - name: List Linux assets
         run: |
@@ -396,7 +401,7 @@ jobs:
       - name: Upload Linux artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: hppet-linux-x64
+          name: HppDesk-linux-x64
           path: release-assets/*
           if-no-files-found: error
           retention-days: 14
@@ -634,7 +639,7 @@ jobs:
           set -euo pipefail
           TAG="app-v${VERSION}"
           mkdir -p sigs
-          gh release download "$TAG" -p "hppet-setup-${VERSION}-amd64.exe.sig" -p "hppet-linux-x86_64.AppImage.sig" -p "hppet-linux-x86_64-lite.AppImage.sig" -p "hppet-${VERSION}-linux-amd64.tar.gz.sig" -D sigs
+          gh release download "$TAG" -p "HppDesk-setup-${VERSION}-amd64.exe.sig" -p "HppDesk-linux-x86_64.AppImage.sig" -p "HppDesk-linux-x86_64-lite.AppImage.sig" -p "HppDesk-${VERSION}-linux-amd64.tar.gz.sig" -D sigs
           node - <<'NODE'
           const fs = require("fs");
           const version = process.env.VERSION;
@@ -645,27 +650,27 @@ jobs:
             platforms: {
               "windows-x86_64": {
                 signature: fs
-                  .readFileSync(`sigs/hppet-setup-${version}-amd64.exe.sig`, "utf8")
+                  .readFileSync(`sigs/HppDesk-setup-${version}-amd64.exe.sig`, "utf8")
                   .trim(),
-                url: `https://github.com/xhaoh94/HppDesk/releases/download/app-v${version}/hppet-setup-${version}-amd64.exe`,
+                url: `https://github.com/xhaoh94/HppDesk/releases/download/app-v${version}/HppDesk-setup-${version}-amd64.exe`,
               },
               "linux-x86_64": {
                 signature: fs
-                  .readFileSync("sigs/hppet-linux-x86_64.AppImage.sig", "utf8")
+                  .readFileSync("sigs/HppDesk-linux-x86_64.AppImage.sig", "utf8")
                   .trim(),
-                url: `https://github.com/xhaoh94/HppDesk/releases/download/app-v${version}/hppet-linux-x86_64.AppImage`,
+                url: `https://github.com/xhaoh94/HppDesk/releases/download/app-v${version}/HppDesk-linux-x86_64.AppImage`,
               },
               "linux-x86_64-lite": {
                 signature: fs
-                  .readFileSync("sigs/hppet-linux-x86_64-lite.AppImage.sig", "utf8")
+                  .readFileSync("sigs/HppDesk-linux-x86_64-lite.AppImage.sig", "utf8")
                   .trim(),
-                url: `https://github.com/xhaoh94/HppDesk/releases/download/app-v${version}/hppet-linux-x86_64-lite.AppImage`,
+                url: `https://github.com/xhaoh94/HppDesk/releases/download/app-v${version}/HppDesk-linux-x86_64-lite.AppImage`,
               },
               "linux-x86_64-tar": {
                 signature: fs
-                  .readFileSync(`sigs/hppet-${version}-linux-amd64.tar.gz.sig`, "utf8")
+                  .readFileSync(`sigs/HppDesk-${version}-linux-amd64.tar.gz.sig`, "utf8")
                   .trim(),
-                url: `https://github.com/xhaoh94/HppDesk/releases/download/app-v${version}/hppet-${version}-linux-amd64.tar.gz`,
+                url: `https://github.com/xhaoh94/HppDesk/releases/download/app-v${version}/HppDesk-${version}-linux-amd64.tar.gz`,
               },
             },
           };
@@ -711,8 +716,8 @@ jobs:
           cat >> "$GITHUB_STEP_SUMMARY" <<'EOF'
           ## 构建完成
 
-          - Windows x64：NSIS 安装包 `hppet-setup-<version>-amd64.exe`（含 minisign `.sig`）
-          - Linux x64：完整版 AppImage `hppet-linux-x86_64.AppImage`（内置 `libx264` 与最小 `ffmpeg`）、系统依赖版 `hppet-linux-x86_64-lite.AppImage` 与 tar.gz `hppet-<version>-linux-amd64.tar.gz`（均含 minisign `.sig`，分别走 `linux-x86_64`、`linux-x86_64-lite`、`linux-x86_64-tar` 更新通道），另附 `install.sh`、`PKGBUILD`（附图标）
+          - Windows x64：NSIS 安装包 `HppDesk-setup-<version>-amd64.exe`（含 minisign `.sig`）
+          - Linux x64：完整版 AppImage `HppDesk-linux-x86_64.AppImage`（内置 `libx264` 与最小 `ffmpeg`）、系统依赖版 `HppDesk-linux-x86_64-lite.AppImage` 与 tar.gz `HppDesk-<version>-linux-amd64.tar.gz`（均含 minisign `.sig`，分别走 `linux-x86_64`、`linux-x86_64-lite`、`linux-x86_64-tar` 更新通道），另附 `install.sh`、`PKGBUILD`（附图标）
           - Android：arm64-v8a + x86_64 APK
 
           勾选 release 时，产物已直接上传到 GitHub Release，并生成 `latest.json`

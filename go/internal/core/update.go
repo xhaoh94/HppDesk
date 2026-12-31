@@ -203,17 +203,17 @@ func DesktopPackageName(version string) string {
 
 func desktopPackageNameFor(goos, version, flavor string) string {
 	if goos == "windows" {
-		return fmt.Sprintf("hppet-%s-setup.exe", version)
+		return fmt.Sprintf("HppDesk-%s-setup.exe", version)
 	}
 	if goos == "linux" {
 		switch flavor {
 		case appImageFlavorLite:
-			return fmt.Sprintf("hppet-%s-linux-x86_64-lite.AppImage", version)
+			return fmt.Sprintf("HppDesk-%s-linux-x86_64-lite.AppImage", version)
 		case desktopFlavorTar:
-			return fmt.Sprintf("hppet-%s-linux-amd64.tar.gz", version)
+			return fmt.Sprintf("HppDesk-%s-linux-amd64.tar.gz", version)
 		}
 	}
-	return fmt.Sprintf("hppet-%s.AppImage", version)
+	return fmt.Sprintf("HppDesk-%s.AppImage", version)
 }
 
 // DesktopUpdateDir 是更新包保存目录。

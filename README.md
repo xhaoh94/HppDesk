@@ -238,8 +238,8 @@ gh workflow run build-all.yml --ref main \
 ```
 
 - 版本号读取自 `go/mygo.json`，输入的 `version` 用于校验一致
-- Windows：`hppet-setup-<版本>-amd64.exe` 及其 `.sig`
-- Linux：完整版 `hppet-linux-x86_64.AppImage`、系统依赖版 `hppet-linux-x86_64-lite.AppImage` 与 `hppet-<版本>-linux-amd64.tar.gz`（均含 `.sig`），另附 `install.sh`、`PKGBUILD` 与图标。Linux 包同时包含 `hppet-remote` 远程组件；完整版 AppImage 内置 `libx264.so` 与独立目录的最小 `ffmpeg`，lite 版与 tar.gz 不内置编解码依赖，使用系统的 `x264` 和 `ffmpeg`
+- Windows：`HppDesk-setup-<版本>-amd64.exe` 及其 `.sig`
+- Linux：完整版 `HppDesk-linux-x86_64.AppImage`、系统依赖版 `HppDesk-linux-x86_64-lite.AppImage` 与 `HppDesk-<版本>-linux-amd64.tar.gz`（均含 `.sig`），另附 `install.sh`、`PKGBUILD` 与图标。Linux 包同时包含 `hppet-remote` 远程组件；完整版 AppImage 内置 `libx264.so` 与独立目录的最小 `ffmpeg`，lite 版与 tar.gz 不内置编解码依赖，使用系统的 `x264` 和 `ffmpeg`
 - Android：`HppDesk-android-arm64-release.apk`、`HppDesk-android-x86_64-release.apk`
 - 各平台 job 先创建草稿 Release；`summary` job 生成 `latest.json`（含 `windows-x86_64`、`linux-x86_64`、`linux-x86_64-lite` 与 `linux-x86_64-tar`）与 `SHA256SUMS.txt`，在 `draft=false` 时正式发布并同步 `updates/latest.json`
 
@@ -269,13 +269,13 @@ Windows 运行安装包（`/P /UPDATE /R`，安装完成后自动重启）；Lin
 
 Linux 的三种安装包各自使用独立更新通道，避免互相覆盖：
 
-- 完整版 `hppet-linux-x86_64.AppImage`：读取 `platforms.linux-x86_64`，更新后仍为内置 `libx264`/最小 `ffmpeg` 的完整版
-- 系统依赖版 `hppet-linux-x86_64-lite.AppImage`：AppRun 注入 `HPPET_APPIMAGE_FLAVOR=lite`，读取 `platforms.linux-x86_64-lite`，更新时下载 `hppet-linux-x86_64-lite.AppImage`，仍使用系统 `x264`/`ffmpeg`；应用内更新会直接替换当前 lite AppImage
-- `install.sh` 安装的 tar.gz：通过主程序位于 `~/.local/hppet.app/hppet` 识别（不需要环境变量），读取 `platforms.linux-x86_64-tar`，下载 `hppet-<版本>-linux-amd64.tar.gz`，校验 minisign 签名后在 `~/.local` 内安全解压并整体替换 `~/.local/hppet.app`，旧版本保留为 `hppet.app.bak`；命令软链接和桌面入口路径不变
+- 完整版 `HppDesk-linux-x86_64.AppImage`：读取 `platforms.linux-x86_64`，更新后仍为内置 `libx264`/最小 `ffmpeg` 的完整版
+- 系统依赖版 `HppDesk-linux-x86_64-lite.AppImage`：AppRun 注入 `HPPET_APPIMAGE_FLAVOR=lite`，读取 `platforms.linux-x86_64-lite`，更新时下载 `HppDesk-linux-x86_64-lite.AppImage`，仍使用系统 `x264`/`ffmpeg`；应用内更新会直接替换当前 lite AppImage
+- `install.sh` 安装的 tar.gz：通过主程序位于 `~/.local/hppet.app/hppet` 识别（不需要环境变量），读取 `platforms.linux-x86_64-tar`，下载 `HppDesk-<版本>-linux-amd64.tar.gz`，校验 minisign 签名后在 `~/.local` 内安全解压并整体替换 `~/.local/hppet.app`，旧版本保留为 `hppet.app.bak`；命令软链接和桌面入口路径不变
 
 通过 PKGBUILD 或其他系统包管理器安装的程序（例如 `/usr/bin/hppet`）不属于用户目录布局，不能也不应该自更新，请继续用包管理器升级。旧版 tar.gz（例如 0.3.0）还没有 tar.gz 更新逻辑，需要先手动安装一次包含该逻辑的新版 tar.gz，之后才能使用应用内更新。
 
-发布 0.3 时，`latest.json` 中的 `platforms.windows-x86_64` 指向该次构建的 **NSIS 安装包**（例如 `hppet-setup-0.3.0-amd64.exe`），`platforms.linux-x86_64` 指向 **完整版 AppImage**（`hppet-linux-x86_64.AppImage`），`platforms.linux-x86_64-lite` 指向 **系统依赖版 AppImage**（`hppet-linux-x86_64-lite.AppImage`），`platforms.linux-x86_64-tar` 指向 **tar.gz**（`hppet-<版本>-linux-amd64.tar.gz`），并分别填写对应安装包的 minisign 签名。0.2 的更新器可以直接调用 Windows 安装包。
+发布 0.3 时，`latest.json` 中的 `platforms.windows-x86_64` 指向该次构建的 **NSIS 安装包**（例如 `HppDesk-setup-0.3.0-amd64.exe`），`platforms.linux-x86_64` 指向 **完整版 AppImage**（`HppDesk-linux-x86_64.AppImage`），`platforms.linux-x86_64-lite` 指向 **系统依赖版 AppImage**（`HppDesk-linux-x86_64-lite.AppImage`），`platforms.linux-x86_64-tar` 指向 **tar.gz**（`HppDesk-<版本>-linux-amd64.tar.gz`），并分别填写对应安装包的 minisign 签名。0.2 的更新器可以直接调用 Windows 安装包。
 
 - 安装器优先沿用 0.2 卸载项 `hppet` 记录的原目录，包括自定义路径。升级后仅保留 `com.hplusplus.hppdesk` 卸载项，后续更新继续使用该目录。
 - 兼容旧 0.3.2 安装标识 `com.ylk.hppet`：新版安装程序会原地替换其程序与卸载器并清理旧卸载项；卸载维护入口同时兼容 `hppdesk.exe` / `hppet.exe` / `hppet-desktop.exe` 历史入口名。

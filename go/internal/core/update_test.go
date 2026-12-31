@@ -39,12 +39,12 @@ func TestDesktopPackageNameFor(t *testing.T) {
 	cases := []struct {
 		goos, flavor, want string
 	}{
-		{"windows", "", "hppet-0.3.1-setup.exe"},
-		{"windows", appImageFlavorLite, "hppet-0.3.1-setup.exe"},
-		{"linux", "", "hppet-0.3.1.AppImage"},
-		{"linux", "full", "hppet-0.3.1.AppImage"},
-		{"linux", appImageFlavorLite, "hppet-0.3.1-linux-x86_64-lite.AppImage"},
-		{"linux", desktopFlavorTar, "hppet-0.3.1-linux-amd64.tar.gz"},
+		{"windows", "", "HppDesk-0.3.1-setup.exe"},
+		{"windows", appImageFlavorLite, "HppDesk-0.3.1-setup.exe"},
+		{"linux", "", "HppDesk-0.3.1.AppImage"},
+		{"linux", "full", "HppDesk-0.3.1.AppImage"},
+		{"linux", appImageFlavorLite, "HppDesk-0.3.1-linux-x86_64-lite.AppImage"},
+		{"linux", desktopFlavorTar, "HppDesk-0.3.1-linux-amd64.tar.gz"},
 	}
 	for _, tc := range cases {
 		if got := desktopPackageNameFor(tc.goos, "0.3.1", tc.flavor); got != tc.want {
@@ -61,15 +61,15 @@ func TestParseDesktopManifestSelectsChannelEntry(t *testing.T) {
 		"platforms": {
 			"linux-x86_64": {
 				"signature": "full-sig",
-				"url": "https://github.com/xhaoh94/HppDesk/releases/download/app-v0.3.1/hppet-linux-x86_64.AppImage"
+				"url": "https://github.com/xhaoh94/HppDesk/releases/download/app-v0.3.1/HppDesk-linux-x86_64.AppImage"
 			},
 			"linux-x86_64-lite": {
 				"signature": "lite-sig",
-				"url": "https://github.com/xhaoh94/HppDesk/releases/download/app-v0.3.1/hppet-linux-x86_64-lite.AppImage"
+				"url": "https://github.com/xhaoh94/HppDesk/releases/download/app-v0.3.1/HppDesk-linux-x86_64-lite.AppImage"
 			},
 			"linux-x86_64-tar": {
 				"signature": "tar-sig",
-				"url": "https://github.com/xhaoh94/HppDesk/releases/download/app-v0.3.1/hppet-0.3.1-linux-amd64.tar.gz"
+				"url": "https://github.com/xhaoh94/HppDesk/releases/download/app-v0.3.1/HppDesk-0.3.1-linux-amd64.tar.gz"
 			}
 		}
 	}`
@@ -77,21 +77,21 @@ func TestParseDesktopManifestSelectsChannelEntry(t *testing.T) {
 	if err != nil {
 		t.Fatalf("解析完整版清单失败：%v", err)
 	}
-	if full.AssetName != "hppet-linux-x86_64.AppImage" || full.Signature != "full-sig" {
+	if full.AssetName != "HppDesk-linux-x86_64.AppImage" || full.Signature != "full-sig" {
 		t.Errorf("完整版条目选择错误：%+v", full)
 	}
 	lite, err := parseDesktopManifest(manifest, "0.3.0", "linux-x86_64-lite")
 	if err != nil {
 		t.Fatalf("解析 lite 清单失败：%v", err)
 	}
-	if lite.AssetName != "hppet-linux-x86_64-lite.AppImage" || lite.Signature != "lite-sig" {
+	if lite.AssetName != "HppDesk-linux-x86_64-lite.AppImage" || lite.Signature != "lite-sig" {
 		t.Errorf("lite 条目选择错误：%+v", lite)
 	}
 	tarInfo, err := parseDesktopManifest(manifest, "0.3.0", "linux-x86_64-tar")
 	if err != nil {
 		t.Fatalf("解析 tar 清单失败：%v", err)
 	}
-	if tarInfo.AssetName != "hppet-0.3.1-linux-amd64.tar.gz" || tarInfo.Signature != "tar-sig" {
+	if tarInfo.AssetName != "HppDesk-0.3.1-linux-amd64.tar.gz" || tarInfo.Signature != "tar-sig" {
 		t.Errorf("tar 条目选择错误：%+v", tarInfo)
 	}
 }
