@@ -88,6 +88,10 @@ func (a *App) activeProfileID() string {
 }
 
 func (a *App) connectFromOverview() {
+	if a.hostSharingActive() {
+		a.Toast.Set("正在共享屏幕，无法修改组网连接")
+		return
+	}
 	if a.Busy.Peek() {
 		return
 	}
@@ -147,6 +151,10 @@ func (a *App) overviewStatusCard() {
 		running := a.Running.Get()
 		busy := a.Busy.Get()
 		status := a.Status.Get()
+		sharing := false
+		if a.remote != nil {
+			sharing = a.remote.status.Get().State == "sharing"
+		}
 		_ = a.Selected.Get()
 		_ = a.Profiles.Get()
 		recovery := status.VPNRecovery
@@ -189,17 +197,21 @@ func (a *App) overviewStatusCard() {
 
 		ui.Column().Style(styleCard, s.Padding(16), s.Gap(0)).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Gap(20), s.Align(s.Center)).Children(func() {
-				// 左：大开关
+				// 左：大开关。正在共享屏幕时禁用，避免误断被控连接。
 				toggle := ui.Row().Style(s.Of(
 					s.Width(80), s.Height(42), s.Radius(21), s.Padding(0, 6),
 					s.Align(s.Center), s.Justify(s.SpaceBetween),
 					s.Background(pill), s.Cursor(s.CursorPointer),
-				)).OnClick(func() {
-					if a.Busy.Peek() {
+					s.Disabled(s.Cursor(s.CursorNotAllowed)),
+				)).Disabled(sharing).OnClick(func() {
+					if sharing || a.Busy.Peek() {
 						return
 					}
 					a.connectFromOverview()
 				})
+				if sharing {
+					toggle = toggle.Tooltip("正在共享屏幕，无法修改组网")
+				}
 				toggle.Children(func() {
 					// 圆钮与电源符号都用绝对定位：关闭时圆钮在左、图标在右，
 					// 开启时位置互换，开关状态不只靠颜色区分。

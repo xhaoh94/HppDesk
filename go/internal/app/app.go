@@ -777,6 +777,10 @@ func displayName(p core.Profile) string {
 
 // toggleConnection 连接或断开当前配置，带防抖与忙碌保护。
 func (a *App) toggleConnection() {
+	if a.hostSharingActive() {
+		a.Toast.Set("正在共享屏幕，无法修改组网连接")
+		return
+	}
 	if a.Busy.Peek() || time.Now().Before(a.switchGuardUntil) {
 		return
 	}
@@ -824,6 +828,10 @@ func (a *App) toggleConnection() {
 
 // connectFromOverviewID 连接前检查内核与权限，与 0.2 的 connect_from_overview 对齐。
 func (a *App) connectFromOverviewID(id string) {
+	if a.hostSharingActive() {
+		a.Toast.Set("正在共享屏幕，无法修改组网连接")
+		return
+	}
 	if a.Busy.Peek() {
 		return
 	}
@@ -934,6 +942,10 @@ func (a *App) stopEngine(reason string) {
 
 // chooseOverviewProfile 处理组网页配置选择：运行中切换需要确认。
 func (a *App) chooseOverviewProfile(id string) {
+	if a.hostSharingActive() {
+		a.Toast.Set("正在共享屏幕，无法修改组网连接")
+		return
+	}
 	if id == "" {
 		return
 	}

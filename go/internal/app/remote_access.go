@@ -17,6 +17,10 @@ func (a *App) enableRemote(scope remote.ListenScope) {
 		a.Toast.Set("Android 暂不支持作为被控端")
 		return
 	}
+	if a.hostSharingActive() {
+		a.Toast.Set("正在共享屏幕，无法修改远程访问设置")
+		return
+	}
 	r := a.remote
 	if r.worker != nil || len(r.views.Peek()) > 0 || r.resume.Peek() != nil || r.saving.Peek() || r.serviceBusy.Peek() {
 		return
@@ -72,6 +76,10 @@ func (a *App) finishEnableRemote(scope remote.ListenScope) {
 
 func (a *App) disableRemote() {
 	if a.isAndroid() {
+		return
+	}
+	if a.hostSharingActive() {
+		a.Toast.Set("正在共享屏幕，请先停止共享后再关闭远程访问")
 		return
 	}
 	r := a.remote
@@ -244,14 +252,14 @@ func (a *App) remotePasswordEditor() {
 // accessSwitch 是「允许远程访问」开关：开启后监听全部本机地址（组网 IP、
 // 局域网 IP 均可访问），不再单独区分局域网访问开关。开关反映已保存的授权，
 // 即使暂时离线也要允许用户撤销。
-func (a *App) accessSwitch(disabled bool) {
+func (a *App) accessSwitch(disabled, sharing bool) {
 	r := a.remote
 	if a.isAndroid() {
 		ui.Text("暂不支持").Style(metaStyle, s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 		return
 	}
 	on := ui.NewSignal(r.resume.Peek() != nil)
-	ui.Switch(on, "").Label("允许远程访问").Disabled(disabled).OnChange(func() {
+	sw := ui.Switch(on, "").Label("允许远程访问").Disabled(disabled).OnChange(func() {
 		if on.Peek() {
 			a.enableRemote(remote.ListenScope{LAN: remote.LAN{All: true}})
 		} else {
@@ -259,6 +267,10 @@ func (a *App) accessSwitch(disabled bool) {
 		}
 		on.Set(r.resume.Peek() != nil)
 	})
+	if sharing {
+		sw = sw.Tooltip("正在共享屏幕，无法关闭远程访问")
+	}
+	_ = sw
 }
 
 func remoteUnsupportedRow(ic *ui.SVG, label string) {
@@ -341,6 +353,7 @@ func (a *App) remoteSettings() {
 			}
 			// 允许远程访问位于设置项第一位；访问密码合并为同一行的次要操作。
 			scope := r.resume.Get()
+			sharing := r.status.Get().State == "sharing"
 			busy := r.editing.Get() || r.saving.Get() || r.serviceBusy.Get() || len(r.views.Get()) > 0 && scope == nil
 			locked := scope != nil || r.status.Get().State != ""
 			ui.Row().Style(s.Width(s.Fill), s.Padding(8, 0), s.Gap(10), s.Align(s.Center)).Children(func() {
@@ -348,7 +361,7 @@ func (a *App) remoteSettings() {
 				ui.Text("允许远程访问").Style(s.FontSize(13))
 				btn("访问密码", nil, s.Of(btnGhostStyle, s.Height(24), s.Padding(0, 6), metaStyle)).Disabled(busy || locked).Tooltip("设置或修改访问密码").OnClick(func() { r.editing.Set(true) })
 				ui.Spacer()
-				a.accessSwitch(busy)
+				a.accessSwitch(busy || sharing, sharing)
 			})
 		})
 		ui.Dynamic(a.remotePasswordEditor)

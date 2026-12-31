@@ -731,6 +731,12 @@ func (a *App) onRemoteEvent(ev remote.Event) {
 	}
 }
 
+// hostSharingActive 表示本机当前正在共享屏幕给远端控制端。
+// 此时不允许断开或重启组网，也不允许关闭远程访问。
+func (a *App) hostSharingActive() bool {
+	return a.remote != nil && a.remote.status.Peek().State == "sharing"
+}
+
 func (a *App) stopSharing(request uint64) {
 	r := a.remote
 	if ev := r.status.Peek(); ev.State == "sharing" && ev.Request == request && r.worker != nil {

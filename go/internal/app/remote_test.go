@@ -313,6 +313,64 @@ func TestRemoteAccessEnableRequestsService(t *testing.T) {
 	}
 }
 
+func TestRemoteControlsDisabledWhileSharing(t *testing.T) {
+	a, tt := newTestApp(t)
+	defer tt.Close()
+	tt.Frame()
+	r := a.remote
+	a.Tab.Set(remoteTab)
+	r.deviceTab.Set(localAccess)
+	r.passwordSet.Set(true)
+	scope := remote.ListenScope{LAN: remote.LAN{All: true}}
+	r.resume.Set(&scope)
+	r.status.Set(remote.Event{State: "sharing", Request: 1, Control: true, Peer: remote.Peer{IP: "10.0.0.2"}})
+	tt.Frame()
+	if err := tt.Click("允许远程访问"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if r.resume.Peek() == nil || r.status.Peek().State != "sharing" {
+		t.Fatal("共享屏幕时仍能关闭远程访问")
+	}
+	a.Toast.Set("")
+	a.disableRemote()
+	tt.Frame()
+	if r.resume.Peek() == nil || !tt.HasText("正在共享屏幕，请先停止共享后再关闭远程访问") {
+		t.Fatalf("共享屏幕时 disableRemote 未被拦截: resume=%v texts=%v", r.resume.Peek(), tt.Texts())
+	}
+
+	a.Tab.Set(overviewTab)
+	started := nowMs()
+	id := "p1001"
+	a.Running.Set(true)
+	a.Status.Set(core.EngineStatus{Running: true, ProfileID: &id, StartedAt: &started})
+	a.Busy.Set(false)
+	tt.Frame()
+	a.connectFromOverview()
+	tt.Frame()
+	if a.Busy.Peek() || r.status.Peek().State != "sharing" || !tt.HasText("正在共享屏幕，无法修改组网连接") {
+		t.Fatalf("共享屏幕时 connectFromOverview 未被拦截: busy=%v status=%v texts=%v", a.Busy.Peek(), r.status.Peek(), tt.Texts())
+	}
+	a.Toggle()
+	tt.Frame()
+	if a.Busy.Peek() || r.status.Peek().State != "sharing" {
+		t.Fatalf("共享屏幕时托盘组网开关未被拦截: busy=%v status=%v", a.Busy.Peek(), r.status.Peek())
+	}
+
+	// 停止共享后开关恢复可用。
+	r.status.Set(remote.Event{State: "listening"})
+	a.Tab.Set(remoteTab)
+	r.deviceTab.Set(localAccess)
+	tt.Frame()
+	if err := tt.Click("允许远程访问"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if r.resume.Peek() != nil {
+		t.Fatal("停止共享后允许远程访问开关仍被禁用")
+	}
+}
+
 func TestRemoteAudioMuteDefaultEnabled(t *testing.T) {
 	a, tt := newTestApp(t)
 	defer tt.Close()
