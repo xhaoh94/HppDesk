@@ -150,7 +150,7 @@ func TestScreenWindows(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if tt.HasText("直连") || tt.HasText("码率") || tt.HasText("帧率") || tt.HasText("延迟") || !tt.HasText("60 FPS") || !tt.HasText("<1 ms") {
+	if tt.HasText("直连") || tt.HasText("码率") || tt.HasText("帧率") || tt.HasText("延迟") || !tt.HasText("60 FPS") || !tt.HasText("<1ms") {
 		t.Fatal("折叠后应只显示帧率与延迟读数")
 	}
 	snapshot("compact")

@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"hppet/internal/core"
+	"hppet/internal/remote"
 )
 
 var (
@@ -1487,7 +1488,7 @@ func (a *App) publicNodesPanel(d *profileDraft) {
 								ui.Text(it.address).Style(s.Of(s.FontSize(11), s.Font("monospace"), s.TextColor(s.Palette.TextMuted), s.MaxLines(1)))
 							})
 							if it.ping != "" {
-								ui.Text(it.ping + " ms").Style(s.Of(s.FontSize(11), s.Font("monospace"), s.TextColor(s.Palette.TextMuted)))
+								ui.Text(remote.FormatLatencyValue(it.ping)).Style(s.Of(s.FontSize(11), s.Font("monospace"), s.TextColor(s.Palette.TextMuted)))
 							}
 							if added {
 								btn("已添加", nil, s.Of(btnGhostStyle, btnSmallStyle)).Disabled(true)
@@ -1507,11 +1508,11 @@ func (a *App) publicNodesPanel(d *profileDraft) {
 // ---------------- 代理脚本导出 ----------------
 
 type proxyState struct {
-	profile           core.Profile
-	network, subnets  *ui.Signal[string]
-	magicDNS, preview *ui.Signal[bool]
-	message           *ui.Signal[string]
-	messageIsErr      *ui.Signal[bool]
+	profile          core.Profile
+	network, subnets *ui.Signal[string]
+	magicDNS         *ui.Signal[bool]
+	message          *ui.Signal[string]
+	messageIsErr     *ui.Signal[bool]
 }
 
 func (p *proxyState) script() (string, error) {
@@ -1543,7 +1544,6 @@ func (a *App) openProxyExport(profile core.Profile) {
 		network:      ui.NewSignal(core.SuggestedNetwork(profile, activeCIDR)),
 		subnets:      ui.NewSignal(core.SuggestedSubnets(profile)),
 		magicDNS:     ui.NewSignal(profile.AcceptDNS),
-		preview:      ui.NewSignal(false),
 		message:      ui.NewSignal(""),
 		messageIsErr: ui.NewSignal(false),
 	}
@@ -1593,30 +1593,7 @@ func (a *App) proxyExportDialog() {
 		})
 		ui.Dynamic(func() {
 			if _, err := p.script(); err != nil {
-				return
-			}
-			label := "预览脚本（显示密钥）"
-			if p.preview.Get() {
-				label = "隐藏脚本"
-			}
-			btn(label, nil, s.Of(btnGhostStyle, s.Height(24), s.Padding(0, 4), s.FontSize(12), s.TextColor(s.Palette.Accent))).OnClick(func() {
-				p.preview.Set(!p.preview.Peek())
-			})
-		})
-		ui.Dynamic(func() {
-			script, err := p.script()
-			if err != nil {
 				ui.Text(err.Error()).Style(s.Of(s.FontSize(12.5), s.TextColor(s.Palette.Danger)))
-			} else if p.preview.Get() {
-				ui.ScrollView().Style(s.Of(
-					s.Width(s.Fill), s.MaxHeight(180), s.Padding(12), s.Radius(8),
-					s.BorderWidth(1), s.BorderColor(cBorder.Alpha(0.7)),
-					s.Background(s.LightDark(hexColor(0xf7f8fb), hexColor(0x0b1017))),
-				)).Children(func() {
-					ui.Column().Style(s.Width(s.Fill)).Children(func() {
-						ui.Text(script).Style(s.Of(s.FontSize(11), s.TextColor(s.Palette.Text)))
-					})
-				})
 			}
 			if msg := p.message.Get(); msg != "" {
 				color := s.Palette.Text

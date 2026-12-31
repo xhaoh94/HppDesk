@@ -49,8 +49,8 @@ func sessionRoute(peers []core.PeerInfo, target remote.Peer, lan remote.LAN) str
 
 func remoteRoute(p core.PeerInfo) string {
 	route := routeName(p.Cost)
-	if p.LatMs != "" && p.LatMs != "-" {
-		route += " · " + p.LatMs + " ms"
+	if latency := remote.FormatLatencyValue(p.LatMs); latency != "" {
+		route += " · " + latency
 	}
 	return route
 }
@@ -299,6 +299,10 @@ func (a *App) mobileDeviceRow(item *ui.Store[cardData]) {
 	})
 }
 
+func isLatencyText(value string) bool {
+	return value == "<1ms" || strings.HasSuffix(value, " ms")
+}
+
 // routeLatency 把卡片来源（如「直连 · 12 ms」或「配置名 · 直连 · 8 ms」）
 // 拆成路由名称与延迟。
 func routeLatency(source string) (route, latency string) {
@@ -306,7 +310,7 @@ func routeLatency(source string) (route, latency string) {
 		return "", ""
 	}
 	parts := strings.Split(source, " · ")
-	if n := len(parts); n > 1 && strings.HasSuffix(parts[n-1], " ms") {
+	if n := len(parts); n > 1 && isLatencyText(parts[n-1]) {
 		latency = parts[n-1]
 		parts = parts[:n-1]
 	}
@@ -370,7 +374,7 @@ func (a *App) deviceMenu(item *ui.Store[cardData]) {
 			open.Set(false)
 			a.openDeviceQualityDialog(cur.key, cur.name, cur.platform)
 		})
-		btn("修改设备密码", iconEdit, itemStyle).OnClick(func() {
+		btn("修改远程密码", iconEdit, itemStyle).OnClick(func() {
 			cur := item.Get()
 			open.Set(false)
 			a.openDevicePasswordDialog(cur.key, cur.name)

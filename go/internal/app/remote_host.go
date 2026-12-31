@@ -92,7 +92,6 @@ func (a *App) hostAddressCard(width float32) {
 				})
 				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
 					ui.Text(mode).Style(s.FontSize(15.5), s.FontWeight(s.Bold), s.TextColor(remoteInk))
-					ui.Text("其他设备可通过此地址远程访问").Style(s.FontSize(12), s.TextColor(remoteMuted), s.MaxLines(1))
 				})
 			})
 			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {

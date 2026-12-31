@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"hppet/internal/core"
+	"hppet/internal/remote"
 )
 
 func (a *App) openNodes() {
@@ -197,7 +198,7 @@ func (a *App) monitorRow(c *ui.Context, m core.MonitorItem, wide bool, copied st
 		ui.Row().Style(s.Of(s.Width(68), s.Justify(s.End), s.Align(s.Center))).Children(func() {
 			pingText := "—"
 			if m.Ping != nil {
-				pingText = fmt.Sprintf("%d ms", *m.Ping)
+				pingText = remote.FormatLatency(float64(*m.Ping))
 			}
 			ui.Text(pingText).Style(s.Of(s.FontSize(12), s.TextColor(pingColorToken(m.Ping))))
 		})

@@ -343,12 +343,12 @@ func (a *App) remoteSettings() {
 	ui.Column().Style(styleCard, s.Padding(16, 16, 12, 16), s.Gap(0)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.PaddingBottom(12)).Children(func() {
 			ui.Icon(iconMonitor).Style(s.FontSize(16), s.TextColor(s.Palette.Accent))
-			ui.Text("远程访问").Style(s.FontSize(14), s.FontWeight(s.Semibold))
+			ui.Text("远程桌面").Style(s.FontSize(14), s.FontWeight(s.Semibold))
 		})
 		divider()
 		ui.Dynamic(func() {
 			if a.isAndroid() {
-				remoteUnsupportedRow(iconPower, "允许远程访问")
+				remoteUnsupportedRow(iconPower, "远程访问")
 				return
 			}
 			// 允许远程访问位于设置项第一位；访问密码合并为同一行的次要操作。
@@ -358,7 +358,7 @@ func (a *App) remoteSettings() {
 			locked := scope != nil || r.status.Get().State != ""
 			ui.Row().Style(s.Width(s.Fill), s.Padding(8, 0), s.Gap(10), s.Align(s.Center)).Children(func() {
 				ui.Icon(iconPower).Style(s.FontSize(15), s.TextColor(s.Palette.TextMuted))
-				ui.Text("允许远程访问").Style(s.FontSize(13))
+				ui.Text("远程访问").Style(s.FontSize(13))
 				btn("访问密码", nil, s.Of(btnGhostStyle, s.Height(24), s.Padding(0, 6), metaStyle)).Disabled(busy || locked).Tooltip("设置或修改访问密码").OnClick(func() { r.editing.Set(true) })
 				ui.Spacer()
 				a.accessSwitch(busy || sharing, sharing)
@@ -367,25 +367,25 @@ func (a *App) remoteSettings() {
 		ui.Dynamic(a.remotePasswordEditor)
 		divider()
 		if a.isAndroid() {
-			remoteUnsupportedRow(iconInput, "允许键鼠控制")
+			remoteUnsupportedRow(iconInput, "键鼠控制")
 		} else {
-			settingRow(iconInput, "允许键鼠控制", func() {
-				ui.Switch(r.control, "").Label("允许键鼠控制").Disabled(func() bool {
+			settingRow(iconInput, "键鼠控制", func() {
+				ui.Switch(r.control, "").Label("键鼠控制").Disabled(func() bool {
 					return r.resume.Get() != nil || r.status.Get().State != ""
 				})
 			})
 		}
 		a.remoteOption("同步剪贴板", r.clipboard, &a.Store.Settings.RemoteClipboard, true, false)
-		a.remoteOption("允许文件传输", r.files, &a.Store.Settings.RemoteFiles, false, false)
+		a.remoteOption("文件传输", r.files, &a.Store.Settings.RemoteFiles, false, false)
 		a.remoteOption("传输声音", r.audio, &a.Store.Settings.RemoteAudio, false, !remote.AudioHostSupported())
-		a.remoteOption("被控端静音", r.audioMute, &a.Store.Settings.RemoteAudioMute, false, !remote.AudioHostSupported())
+		a.remoteOption("被控时静音", r.audioMute, &a.Store.Settings.RemoteAudioMute, false, !remote.AudioHostSupported())
 		if runtime.GOOS == "windows" {
-			a.remoteOption("共享时开启隐私屏", r.privacy, &a.Store.Settings.RemotePrivacy, false, false)
+			a.remoteOption("开启隐私屏", r.privacy, &a.Store.Settings.RemotePrivacy, false, false)
 		}
 		if runtime.GOOS == "linux" || runtime.GOOS == "windows" {
-			a.remoteOption("允许用系统密码解锁本机", r.unlock, &a.Store.Settings.RemoteUnlock, true, !r.unlockSupported)
+			a.remoteOption("允许解锁设备", r.unlock, &a.Store.Settings.RemoteUnlock, true, !r.unlockSupported)
 		}
-		a.remoteOption("断开后锁定本机", r.lockAfter, &a.Store.Settings.RemoteLockAfter, false, !r.lockAfterSupported)
+		a.remoteOption("断开后锁屏", r.lockAfter, &a.Store.Settings.RemoteLockAfter, false, !r.lockAfterSupported)
 		if runtime.GOOS == "linux" || runtime.GOOS == "windows" {
 			a.remoteOption("保持唤醒", r.keepAwake, &a.Store.Settings.RemoteKeepAwake, false, !remote.KeepAwakeSupported())
 		}

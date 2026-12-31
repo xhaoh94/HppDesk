@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"hppet/internal/core"
+	"hppet/internal/remote"
 )
 
 const (
@@ -42,7 +43,7 @@ func peerFields(p core.PeerInfo) []peerField {
 		add("链路", p.Cost, color, s.Regular)
 	}
 	if ms := strings.TrimSpace(p.LatMs); ms != "" && ms != "-" {
-		add("延迟", ms+" ms", latencyColor(ms), s.Medium)
+		add("延迟", remote.FormatLatencyValue(ms), latencyColor(ms), s.Medium)
 	}
 	lossColor := cDim
 	if loss, _ := strconv.ParseFloat(strings.TrimSpace(p.LossRate), 64); loss > 0 {

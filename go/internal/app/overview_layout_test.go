@@ -78,7 +78,7 @@ func TestPeerCardTwoRows(t *testing.T) {
 		}
 		var lastX, lastY float32
 		rows := 0
-		for _, label := range []string{"链路", "relay(12)", "延迟", "1234.56 ms", "丢包率", "12.34%", "NAT", "对称型 UDP 防火墙", "协议", "QUIC", "内核版本", "2.7.1"} {
+		for _, label := range []string{"链路", "relay(12)", "延迟", "1235 ms", "丢包率", "12.34%", "NAT", "对称型 UDP 防火墙", "协议", "QUIC", "内核版本", "2.7.1"} {
 			r := peerBox(t, tt, label)
 			if r.X < box.X+peerCardBorder || r.X+r.W > box.X+box.W-peerCardBorder || r.Y < box.Y+peerTitleHeight || r.Y+r.H > box.Y+box.H || r.H > peerFieldHeight {
 				t.Fatalf("%q outside its field row at %v: field=%v card=%v", label, width, r, box)

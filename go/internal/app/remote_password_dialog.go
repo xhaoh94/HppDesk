@@ -95,7 +95,7 @@ func (a *App) remotePasswordDialog() {
 		c := ui.Current()
 		width := dialogWidthFor(c, 380)
 		panel.Style(s.Of(styleDialogPanel, s.Width(width), s.MaxWidth(width), s.Gap(10)))
-		title, placeholder := "修改设备密码", "输入该设备的访问密码（至少 6 个字符）"
+		title, placeholder := "修改远程密码", "输入该设备的远程密码（至少 6 个字符）"
 		if edit.mode == remotePasswordLock {
 			title, placeholder = "修改锁屏密码", "输入该设备的锁屏密码"
 		}

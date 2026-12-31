@@ -40,7 +40,7 @@ func TestRemoteFilesMenuAndOption(t *testing.T) {
 		t.Fatal(err, tt.Texts())
 	}
 	tt.Frame()
-	if !tt.HasText("传输文件") || !tt.HasText("修改设备密码") {
+	if !tt.HasText("传输文件") || !tt.HasText("修改远程密码") {
 		t.Fatalf("Linux 设备菜单缺少传输文件: %v", tt.Texts())
 	}
 	tt.Click("设备操作 archlinux")
@@ -58,17 +58,17 @@ func TestRemoteFilesMenuAndOption(t *testing.T) {
 		t.Fatal(err, tt.Texts())
 	}
 	tt.Frame()
-	if !tt.HasText("允许文件传输") || !a.Store.Settings.RemoteFiles {
+	if !tt.HasText("文件传输") || !a.Store.Settings.RemoteFiles {
 		t.Fatalf("文件传输开关缺失或默认未开启: %v", tt.Texts())
 	}
-	if err := tt.Click("允许文件传输"); err != nil {
+	if err := tt.Click("文件传输"); err != nil {
 		t.Fatal(err, tt.Texts())
 	}
 	tt.Frame()
 	if a.Store.Settings.RemoteFiles || core.LoadStore(a.Store.Dir).Settings.RemoteFiles {
-		t.Fatal("关闭允许文件传输后未保存")
+		t.Fatal("关闭文件传输后未保存")
 	}
-	if err := tt.Click("允许文件传输"); err != nil {
+	if err := tt.Click("文件传输"); err != nil {
 		t.Fatal(err, tt.Texts())
 	}
 	tt.Frame()

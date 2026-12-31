@@ -325,14 +325,16 @@ func TestUIActions(t *testing.T) {
 		t.Fatalf("peer not unhidden: %v", a.Hidden.Peek())
 	}
 
-	// 代理脚本预览与复制
+	// 代理脚本导出与复制（不再提供脚本预览）
 	a.Peers.Set([]core.PeerInfo{})
 	a.openProxyExport(*a.Store.FindProfile("p1001"))
 	tt.Frame()
 	a.proxy.network.Set("10.126.126.0/24")
-	a.proxy.preview.Set(true)
 	tt.Frame()
-	saveShot(t, tt, "14-proxy-preview")
+	saveShot(t, tt, "14-proxy-export")
+	if tt.HasText("预览脚本（显示密钥）") || tt.HasText("隐藏脚本") {
+		t.Fatalf("脚本导出不应再显示预览入口: %v", tt.Texts())
+	}
 	if err := tt.Click("复制脚本"); err != nil {
 		t.Fatalf("click 复制脚本: %v", err)
 	}

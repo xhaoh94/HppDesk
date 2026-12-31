@@ -25,6 +25,34 @@ func TestRemoteResolutionLimits(t *testing.T) {
 		}
 	}
 }
+func TestFormatLatency(t *testing.T) {
+	for value, want := range map[float64]string{
+		0:       "<1ms",
+		0.55:    "<1ms",
+		0.999:   "<1ms",
+		1:       "1 ms",
+		1.4:     "1 ms",
+		8:       "8 ms",
+		1234.56: "1235 ms",
+	} {
+		if got := FormatLatency(value); got != want {
+			t.Fatalf("FormatLatency(%v)=%q，期望 %q", value, got, want)
+		}
+	}
+	for value, want := range map[string]string{
+		"":       "",
+		"-":      "",
+		"0.00":   "<1ms",
+		"12.34":  "12 ms",
+		"782.00": "782 ms",
+		"abc":    "abc",
+	} {
+		if got := FormatLatencyValue(value); got != want {
+			t.Fatalf("FormatLatencyValue(%q)=%q，期望 %q", value, got, want)
+		}
+	}
+}
+
 func TestVideoCounters(t *testing.T) {
 	now := media.Counters{RTT: 9.2, Packets: 109, Lost: 2, Bytes: 2000010}
 	prev := media.Counters{Packets: 10, Lost: 1, Bytes: 10}

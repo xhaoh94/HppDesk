@@ -188,7 +188,7 @@ func TestRemotePage(t *testing.T) {
 	if tt.HasText("QUIC") {
 		t.Fatal("连接恢复后未清除旧提示")
 	}
-	if peerBox(t, tt, "最近访问").X >= peerBox(t, tt, "组网内设备").X || tt.HasText("允许键鼠控制") || tt.HasText("组网远程") {
+	if peerBox(t, tt, "最近访问").X >= peerBox(t, tt, "组网内设备").X || tt.HasText("键鼠控制") || tt.HasText("组网远程") {
 		t.Fatal("查看和被控设置未分开")
 	}
 	if err := tt.Click("本机访问"); err != nil {
@@ -198,7 +198,7 @@ func TestRemotePage(t *testing.T) {
 	if a.Tab.Peek() != remoteTab || !tt.HasText("允许远程访问") || !tt.HasText("访问密码") || tt.HasText("是否开启组网远程") || tt.HasExactText("组网远程") || tt.HasExactText("已关闭") || tt.HasText("局域网访问") || tt.HasText("书房工作站") || tt.HasText("Windows  ·  本机") {
 		t.Fatal(tt.Texts())
 	}
-	allowBox, passwordBox := peerBox(t, tt, "允许远程访问"), peerBox(t, tt, "访问密码")
+	allowBox, passwordBox := peerBox(t, tt, "远程访问"), peerBox(t, tt, "访问密码")
 	if math.Abs(float64(allowBox.Center().Y-passwordBox.Center().Y)) > 1 || passwordBox.X <= allowBox.X {
 		t.Fatal("访问密码应与允许远程访问合并为一行并位于其后", allowBox, passwordBox)
 	}
@@ -206,7 +206,7 @@ func TestRemotePage(t *testing.T) {
 		t.Fatal(tt.Texts())
 	}
 	saveShot(t, tt, "remote-settings")
-	for _, label := range []string{"同步剪贴板", "共享时开启隐私屏", "断开后锁定本机"} {
+	for _, label := range []string{"同步剪贴板", "开启隐私屏", "断开后锁屏"} {
 		if err := tt.Click(label); err != nil {
 			t.Fatal(err)
 		}
@@ -381,7 +381,7 @@ func TestRemoteAudioMuteDefaultEnabled(t *testing.T) {
 	a.Tab.Set(remoteTab)
 	a.remote.deviceTab.Set(localAccess)
 	tt.Frame()
-	if err := tt.Click("被控端静音"); err != nil {
+	if err := tt.Click("被控时静音"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -652,7 +652,7 @@ func TestRemoteCardPasswordMenus(t *testing.T) {
 	}
 	tt.Frame()
 	saveShot(t, tt, "remote-actions-passwords")
-	for _, label := range []string{"复制 IP", "修改设备密码", "修改锁屏密码"} {
+	for _, label := range []string{"复制 IP", "修改远程密码", "修改锁屏密码"} {
 		if !tt.HasText(label) {
 			t.Fatalf("设备菜单缺少 %s: %v", label, tt.Texts())
 		}
@@ -662,11 +662,11 @@ func TestRemoteCardPasswordMenus(t *testing.T) {
 			t.Fatalf("设备菜单不应显示 %s: %v", label, tt.Texts())
 		}
 	}
-	if err := tt.Click("修改设备密码"); err != nil {
+	if err := tt.Click("修改远程密码"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.remote.passwordEdit.Peek() == nil || !tt.HasText("修改设备密码") {
+	if a.remote.passwordEdit.Peek() == nil || !tt.HasText("修改远程密码") {
 		t.Fatal("未打开设备密码修改弹窗", tt.Texts())
 	}
 	saveShot(t, tt, "remote-password-device")
@@ -677,7 +677,7 @@ func TestRemoteCardPasswordMenus(t *testing.T) {
 	if !tt.HasText("访问密码至少需要 6 个字符") {
 		t.Fatal("未拦截空设备密码", tt.Texts())
 	}
-	if err := tt.Click("输入该设备的访问密码（至少 6 个字符）"); err != nil {
+	if err := tt.Click("输入该设备的远程密码（至少 6 个字符）"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Type("new-pass-123")

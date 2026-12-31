@@ -11,6 +11,14 @@ import (
 
 // 性能面板固定使用白色读数、不跟随主应用主题：远程画面与黑边本身始终是深色底，
 // 手机侧边栏性能面板只保留文字、不绘制底板，直接叠在远程画面上。
+// rttText 统一往返延迟文本；没有测量值时显示占位符。
+func rttText(rtt float64) string {
+	if rtt <= 0 {
+		return "—"
+	}
+	return remote.FormatLatency(rtt)
+}
+
 // bitrateText 自动选择速率单位：不足 1 Mbps 用 kbps，否则用 Mbps。
 func bitrateText(mbps float64) string {
 	if mbps < 1 {
@@ -135,15 +143,7 @@ func railMonitor(route func() string, stats func() remote.VideoStats, width floa
 	}
 	ui.Column().Style(s.Width(width), s.Padding(m.paddingY, m.paddingX), s.Gap(m.rowGap), s.NoShrink(true)).Label("性能面板").Children(func() {
 		statValueRow(func() string { return routeText(route) }, m, alignRight)
-		statValueRow(value(func(info remote.VideoStats) string {
-			if info.RTT <= 0 {
-				return "—"
-			}
-			if info.RTT < 1 {
-				return "<1 ms"
-			}
-			return fmt.Sprintf("%.0f ms", info.RTT)
-		}), m, alignRight)
+		statValueRow(value(func(info remote.VideoStats) string { return rttText(info.RTT) }), m, alignRight)
 		statValueRow(value(func(info remote.VideoStats) string { return fmt.Sprintf("%.0f FPS", info.FPS) }), m, alignRight)
 		statValueRow(value(func(info remote.VideoStats) string { return bitrateText(info.Mbps) }), m, alignRight)
 		statValueRow(value(func(info remote.VideoStats) string { return fmt.Sprintf("%.2f%%", info.Loss) }), m, alignRight)
@@ -192,15 +192,7 @@ func phoneMonitor(route func() string, stats func() remote.VideoStats, top s.Att
 			ui.Text(name).Style(s.Grow(1), s.FontSize(12), s.TextColor(s.Hex("#10785d")), s.FontWeight(s.Semibold), s.MaxLines(1))
 		})
 		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(s.Hex("#dde5ef")), s.MarginBottom(4))
-		line(delayIcon, "延迟", func(i remote.VideoStats) string {
-			if i.RTT <= 0 {
-				return "—"
-			}
-			if i.RTT < 1 {
-				return "<1 ms"
-			}
-			return fmt.Sprintf("%.0f ms", i.RTT)
-		})
+		line(delayIcon, "延迟", func(i remote.VideoStats) string { return rttText(i.RTT) })
 		line(fpsIcon, "帧率", func(i remote.VideoStats) string { return fmt.Sprintf("%.0f FPS", i.FPS) })
 	})
 }
@@ -217,13 +209,7 @@ func monitor(route func() string, stats func() remote.VideoStats, anchor s.Attr,
 	}
 	const edge float32 = 8
 	delayValue := func(info remote.VideoStats) string {
-		if info.RTT <= 0 {
-			return "—"
-		}
-		if info.RTT < 1 {
-			return "<1 ms"
-		}
-		return fmt.Sprintf("%.0f ms", info.RTT)
+		return rttText(info.RTT)
 	}
 	fpsValue := func(info remote.VideoStats) string {
 		if info.Width == 0 {

@@ -80,13 +80,13 @@ func (a *App) startupSettings() {
 			settingRow(iconEyeOff, "静默启动", func() { ui.Switch(a.SilentStart, "") })
 			divider()
 		}
-		settingRow(iconShieldCheck, "启动后自动连接", func() { ui.Switch(a.AutoConnect, "") })
+		settingRow(iconShieldCheck, "自动连接", func() { ui.Switch(a.AutoConnect, "") })
 		if android {
 			divider()
 			settingRow(iconPower, "服务随应用退出", func() { ui.Switch(a.VPNFollowExit, "") })
 		} else {
 			divider()
-			settingRow(iconInfo, "关闭窗口后驻留托盘", func() { ui.Switch(a.MinimizeToTray, "") })
+			settingRow(iconInfo, "驻留托盘", func() { ui.Switch(a.MinimizeToTray, "") })
 		}
 	})
 }

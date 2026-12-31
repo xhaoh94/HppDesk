@@ -38,7 +38,7 @@ func TestLinuxRemoteViewer(t *testing.T) {
 	if a.remote.worker != nil || a.Store.Settings.RemoteListen != nil {
 		t.Fatal("unexpected access grant")
 	}
-	if !tt.HasText("允许远程访问") || !tt.HasText("远程访问") || !tt.HasExactText("访问密码") || tt.HasText("复制地址") || tt.HasText("Linux  ·  本机") {
+	if !tt.HasText("远程桌面") || !tt.HasText("远程访问") || !tt.HasExactText("访问密码") || tt.HasText("复制地址") || tt.HasText("Linux  ·  本机") {
 		t.Fatal("未开启时应展示本机和权限，隐藏访问地址", tt.Texts())
 	}
 	if err := tt.Click("访问密码"); err != nil {
