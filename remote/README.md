@@ -25,7 +25,7 @@ pwsh -NoProfile -File build/windows/test-installer.ps1
 
 ### Windows Credential Provider 开发版测试
 
-开发版启动时不会自动提权，也不会自行修改 `System32`。可以在 GitHub Actions 的 Windows job 下载 `hppet-windows-dev-package` artifact；其中包含 `hppdesk.exe`、`hppet-unlock.dll` 和 `install-unlock-dev.ps1`。解压后在 PowerShell 7 中执行：
+开发版启动时不会自动提权，也不会自行修改 `System32`。可以在 GitHub Actions 的 Windows job 下载 `HppDesk-windows-dev-package` artifact；其中包含 `hppdesk.exe`、`hppet-unlock.dll` 和 `install-unlock-dev.ps1`。解压后在 PowerShell 7 中执行：
 
 ```powershell
 pwsh -NoProfile -File .\install-unlock-dev.ps1

@@ -149,7 +149,7 @@ jobs:
       - name: Upload Windows developer package
         uses: actions/upload-artifact@v4
         with:
-          name: hppet-windows-dev-package
+          name: HppDesk-windows-dev-package
           path: windows-dev-package/*
           if-no-files-found: error
           retention-days: 14
