@@ -1,6 +1,6 @@
 # 第三方组件声明
 
-本项目整体按 [GNU Affero General Public License v3.0](LICENSE)（AGPL-3.0-only）许可发布，源码可在 [hppet 仓库](https://github.com/xhaoh94/hppet) 对应版本获取。下列第三方组件保留各自许可证。
+本项目整体按 [GNU Affero General Public License v3.0](LICENSE)（AGPL-3.0-only）许可发布，源码可在 [HppDesk 仓库](https://github.com/xhaoh94/HppDesk) 对应版本获取。下列第三方组件保留各自许可证。
 
 ## Windows、Linux 和 Android 远程桌面组件
 
@@ -15,13 +15,13 @@
 ## EasyTier
 
 - 项目主页：https://github.com/EasyTier/EasyTier
-- 使用版本：v2.7.1（安卓 JNI 组件）；v2.6.x JNI 构建时静态合并 `easytier-ffi`
+- 使用版本：由 EasyTier v2.7.2 分叉的 [EasyTier-fastp2p](https://github.com/xhaoh94/EasyTier-fastp2p) 定制版（内嵌版本标记 `v2.7.2-fastp2p`，Windows / Linux 桌面端分别为 `v2.7.2-fastp2p-win` / `v2.7.2-fastp2p-linux`），用于 Windows、Linux 与 Android
 - 许可证：GNU Lesser General Public License v3.0（LGPL-3.0）
-- 使用方式：安卓端通过 `libeasytier_android_jni.so` 动态加载，未修改 EasyTier 源代码。
-- 源码获取：https://github.com/EasyTier/EasyTier/tree/v2.7.1
+- 使用方式：Windows 与 Linux 内嵌 `easytier-core` / `easytier-cli` 并启动 `easytier-core`（Windows 同时附带 `Packet.dll`、`wintun.dll`、`WinDivert64.sys`），Android 通过 `libeasytier_android_jni.so` 动态加载。使用修改后的 fork 源码，主要改动包括 FastP2P 连接与打洞优化以及 Android 实例事件订阅。
+- 源码获取：[EasyTier-fastp2p](https://github.com/xhaoh94/EasyTier-fastp2p)（上游：https://github.com/EasyTier/EasyTier/tree/v2.7.2）
 - 许可证全文：https://www.gnu.org/licenses/lgpl-3.0.txt
 
-EasyTier 的 JNI 库由 `easytier-contrib/easytier-android-jni` 构建，v2.6.x 会同时静态链接 `easytier-contrib/easytier-ffi`；相关源码和构建脚本均可在上述仓库获取。
-如需替换或重新链接该动态库，可将自行构建的 `libeasytier_android_jni.so` 放入
-`go/internal/core/embedded/<abi>/` 后重新打包。独立 FFI 构建产物见
+EasyTier 内核由 fork 中的 `easytier` 和 `easytier-contrib/easytier-android-jni` 等 crate 构建；JNI 相关代码和构建脚本可在 fork 仓库获取。
+如需替换或重新链接内核，可将自行构建的 `easytier-core`、`easytier-cli`、Windows 随附文件或 `libeasytier_android_jni.so` 放入
+`go/internal/core/embedded/` 对应目录后重新打包。独立 FFI 构建产物见
 [xhaoh94/hppet_kernel](https://github.com/xhaoh94/hppet_kernel)。

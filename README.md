@@ -27,15 +27,15 @@ EasyTier 组网客户端，使用 Go + [mygo](https://github.com/egoist/mygo) �
 - 节点列表支持 NAT 类型中文显示，统一统计已组网节点数
 - 节点卡片、配置卡片与配置弹窗内的初始节点支持拖拽调整顺序
 - 连接状态、虚拟 IP、节点列表、运行日志；启动自动连接后会立即刷新一次状态
-- 开机自启、静默启动、启动后自动连接（Windows / Linux）
-- Android 8.0+（API 26），VpnService 组网，内核按需在线下载（稳定版 / 预览版）；自动把网络中其它节点广播的子网代理网段加入 VpnService 路由
+- 开机自启、静默启动（Windows / Linux）；自动连接（Windows / Linux 启动后自动连接，Android 打开应用后自动连接上次配置）
+- Android 8.0+（API 26），VpnService 组网，主包内置 fork 版 EasyTier 内核；自动把网络中其它节点广播的子网代理网段加入 VpnService 路由
 - Android 启动时最多等待 30 秒获取 DHCP 地址，使用固定地址时跳过等待。支持事件的内核会在运行期间更新代理网段和虚拟 IP，地址冲突恢复后重新绑定 TUN。旧内核只应用启动时的路由快照。
 - 客户端按事件刷新节点，并在运行期间每 15 秒核对一次中转路由。安卓应用进入后台时暂停定时核对。
 - 深色 / 浅色 / 跟随系统主题
 
 ## 远程桌面（Windows x64、Android 和 Linux Dev）
 
-[Linux x64 Dev](remote/linux/README.md) 和 Windows 均可控制其他设备，也可接受连接。Linux 控制端需要 FFmpeg，被控端需要支持 wlr-screencopy 的 Wayland 桌面。普通 Linux 发布包暂未内置该组件。
+[Linux x64 Dev](remote/linux/README.md) 和 Windows 均可控制其他设备，也可接受连接。Linux 控制端需要 FFmpeg，被控端需要支持 wlr-screencopy 的 Wayland 桌面。Linux 发布包已内置该组件。
 
 两端都需安装含远程组件的 HppDesk。在被控电脑打开「远程 → 本机」，点击「访问密码」，输入一次后保存。密码至少 6 个字符，可使用字母、数字或符号。保存密码不会自动开放访问。按需启用「键鼠控制」等权限，再打开「远程访问」开关。
 
@@ -54,7 +54,7 @@ EasyTier 组网客户端，使用 Go + [mygo](https://github.com/egoist/mygo) �
 
 「最近」和「组网」中每台设备占一行，卡片上直接显示地址、系统、连接状态、访问时间和画质。点击卡片主体或连接按钮即可连接，右侧菜单可复制 IP、传输文件或管理已保存的系统密码。进入远程页、点击「刷新设备」或组网成员及地址变化时会检测远程服务。后台同步延迟和流量时，设备位置和已打开的画质面板保持不变。
 
-首次连接使用页面顶部的「默认画质」。连接后，在会话工具栏中调整分辨率上限（720p、1080p（默认）、2K（2560×1440）或 4K（3840×2160））、码率上限（1–50 Mbps）、帧率（24、30、60 或 120 FPS，默认 30）和视频编码（H.264、H.265 或 AV1）。调整会按设备自动保存，编码在下次连接生效，其余三项会在本次会话中生效。画面按被控端屏幕的像素比例缩小到所选上限内，保留原本更低的分辨率，不改变系统显示设置。当前不会根据网速自动切换分辨率。实际帧率还受屏幕刷新率、画面变化、编解码性能和网络状况影响。
+首次连接使用页面顶部的「默认画质」。连接后，在会话工具栏中调整分辨率上限（720p、1080p（默认）、2K（2560×1440）或 4K（3840×2160））、码率上限（1–50 Mbps）、帧率（24、30、60 或 120 FPS，默认 60）和视频编码（H.264、H.265 或 AV1）。调整会按设备自动保存，编码在下次连接生效，其余三项会在本次会话中生效。画面按被控端屏幕的像素比例缩小到所选上限内，保留原本更低的分辨率，不改变系统显示设置。当前不会根据网速自动切换分辨率。实际帧率还受屏幕刷新率、画面变化、编解码性能和网络状况影响。
 
 控制窗口右上角显示直连或中继、往返延迟、实际帧率、码率、丢包、分辨率和编解码信息。点击连接类型可收起或展开统计。
 
@@ -86,7 +86,7 @@ EasyTier 组网客户端，使用 Go + [mygo](https://github.com/egoist/mygo) �
 
 ### 用安卓手机测试
 
-1. 电脑保持登录、解锁并开启远程访问。安卓 8.0 及以上的 ARM64 手机安装 arm64 版，x86_64 模拟器安装 amd64 版。
+1. 电脑保持登录、解锁并开启远程访问。安卓 8.0 及以上的 ARM64 手机安装 arm64 版，x86_64 模拟器安装 x86_64 版。
 2. **局域网直连**可以跳过 VPN 组件。手机和电脑在同一私有子网，打开手机「远程」，输入电脑「本机地址」卡片显示的 IP，点「连接」并输入访问密码。
 3. **EasyTier 组网**需要手机「设置」中的 VPN 服务组件 0.1.14 或更高版本。升级旧组件后重新连接，再到「远程 → 组网」点选电脑。旧组件会让主应用的流量绕过组网。
 4. 电脑允许控制时，在「鼠标」设置中可选择两种操作方式：「鼠标指针」模式下在画面上滑动会按相对位移移动鼠标指针（含上下黑边，不移动远端指针到手指位置），点击或虚拟左右键在当前指针位置点击；「屏幕触摸」模式下点击会直接在触摸位置触发左键，长按右击，单指拖动为按住左键拖动。双指滚动。「键盘」可发送文字和常用按键。被控端允许剪贴板时可在键盘栏双向复制文字。点「操作 → 显示」可独立调整分辨率、码率和帧率，也可选择下次连接的视频编码，点右上角连接类型切换统计显示。全屏后点「菜单」恢复工具栏。离开应用将结束会话。
@@ -102,7 +102,7 @@ EasyTier 组网客户端，使用 Go + [mygo](https://github.com/egoist/mygo) �
 3. 若目标位于 `10.0.0.0/8`、`172.16.0.0/12` 或 `192.168.0.0/16`，请检查 VPN 的私有地址绕过和排除路由。优先为目标网段添加例外；不支持例外时，关闭「绕过私有路由地址」并按提示重启 VPN。关闭后其他局域网流量也会由代理规则处理，请检查相应的直连规则。
 4. 手机首次发起匹配的访问时，Mihomo 才会按需启动 EasyTier 出站。请访问另一节点虚拟 IP 上已开启的 TCP 服务（如网页或远程桌面），不要只测 Ping。此时不是 HppDesk 内核在后台组网，不能保证反向访问等功能与完整 VPN 等价。
 
-**VPN 释放后自动恢复组网**：新版服务组件对每次已连接的会话自动启用，无需设置。旧版用户更新主包后，请在「设置」手动重装 VPN 服务组件。只有其他 VPN 接管并释放后，HppDesk 才会尝试恢复原会话。主动断开或在首页、通知中取消恢复后，不会自动重连。等待状态只保留在服务进程内，遵循「服务随应用退出」设置。若系统要求重新授权，请手动连接。
+**VPN 释放后自动恢复组网**：新版服务组件对每次已连接的会话自动启用，无需设置。旧版用户更新主包后，请在「设置 → VPN 服务组件」点击「更新服务组件」。只有其他 VPN 接管并释放后，HppDesk 才会尝试恢复原会话。主动断开或在首页、通知中取消恢复后，不会自动重连。等待状态只保留在服务进程内，遵循「服务随应用退出」设置。若系统要求重新授权，请手动连接。
 
 ## 公共节点监控数据来源
 
@@ -194,13 +194,14 @@ Android 使用双包架构：
 
 ## 编译内核（独立仓库）
 
-0.3 使用独立的 `EasyTier-fastp2p` fork。修改 fork 后需要重新编译、同步以下文件，再构建 Go 客户端；单独更新 FastP2P 参考仓库或只打包客户端不会更新内核。
+0.3 使用由 EasyTier v2.7.2 分叉的 [EasyTier-fastp2p](https://github.com/xhaoh94/EasyTier-fastp2p) fork。修改 fork 后需要重新编译、同步以下文件，再构建 Go 客户端；单独更新 FastP2P 参考仓库或只打包客户端不会更新内核。
 
 | 目标 | fork 的 `target/<目标>/release/` 产物 | 主仓库目标目录 |
 | --- | --- | --- |
 | `aarch64-linux-android` | `libeasytier_android_jni.so` | `go/internal/core/embedded/arm64-v8a/` |
 | `x86_64-linux-android` | `libeasytier_android_jni.so` | `go/internal/core/embedded/x86_64/` |
-| `x86_64-pc-windows-msvc` | `easytier-core.exe`、`easytier-cli.exe` | `go/internal/core/embedded/windows_amd64/` |
+| `x86_64-pc-windows-msvc` | `easytier-core.exe`、`easytier-cli.exe`、`Packet.dll`、`wintun.dll`、`WinDivert64.sys` | `go/internal/core/embedded/windows_amd64/` |
+| `x86_64-unknown-linux-gnu` | `easytier-core`、`easytier-cli` | `go/internal/core/embedded/linux-amd64/` |
 
 在 fork 根目录执行（Android 需要配置 NDK、`LIBCLANG_PATH` 和对应架构的 bindgen 头文件路径）：
 
@@ -209,6 +210,7 @@ cargo test --locked -p easytier-core --lib
 cargo ndk -t x86_64 -P 24 build --locked --release -p easytier-android-jni
 cargo ndk -t arm64-v8a -P 24 build --locked --release -p easytier-android-jni
 cargo build --locked --release --target x86_64-pc-windows-msvc -p easytier --bin easytier-core --bin easytier-cli
+cargo build --locked --release --target x86_64-unknown-linux-gnu -p easytier --bin easytier-core --bin easytier-cli
 ```
 
 ### 独立的上游版本构建
@@ -283,7 +285,7 @@ Linux 的三种安装包各自使用独立更新通道，避免互相覆盖：
 ### Android
 
 - 更新包来自 GitHub Release 中最新的 `app-v*` 正式版本
-- 优先使用 `hppet-android-universal-release.apk`；没有时按设备 ABI 回退到 `hppet-android-arm64-release.apk` / `hppet-android-x86_64-release.apk`
+- 优先使用与设备 ABI 匹配的 `hppet-android-<abi>-release.apk`（如 `hppet-android-arm64-release.apk`、`hppet-android-x86_64-release.apk`）；没有时依次回退到 `hppet-android-universal-release.apk`、`hppet-android-universal.apk`、`Hppet-Android.apk`、`hppet-android-release.apk`
 - 下载交给系统下载管理器在后台完成，应用内同步显示下载进度；完成后校验 Release 资产公布的 SHA-256，并复制到应用私有目录 `files/updates`
 - 点击「安装更新」打开系统安装器，首次需要允许 HppDesk 安装未知应用；安装包保留在私有目录，不会被系统下载器或外部存储清理删掉
 - 发布新版本时必须同步更新 `go/mygo.json` 的 `version` 与 `android.versionCode`；为兼容 0.2.x 的旧 `versionCode`，使用 `major×1000000 + minor×10000 + patch×100`（例如 0.3.0 为 `30000`），否则 Android 会按降级拒绝覆盖安装
@@ -294,8 +296,6 @@ Linux 的三种安装包各自使用独立更新通道，避免互相覆盖：
 - 暂不支持「无 TUN 模式」；该选项在安卓配置页已隐藏
 - 暂未实现系统开机自启；目前是「打开应用后自动连接上次配置」
 - 目前以单实例方式运行，多配置同时组网尚未开放
-- 安卓端切换内核后会自动重启服务组件并断开当前组网；重新连接即可
-- 安卓端支持 EasyTier 2.6.0 及以上版本；2.6.x 的 FFI 已在 JNI 构建时静态合并，无需额外下载 sidecar
 - 安卓端运行日志面板暂只显示 HppDesk 事件；EasyTier 详细日志可用 `adb logcat -s EasyTier-JNI` 查看
 - Linux 首次连接需要一次 pkexec 授权以给内核设置 `CAP_NET_ADMIN`，之后免密
 
