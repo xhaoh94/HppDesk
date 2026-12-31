@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -16,6 +17,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 func embeddedSHA256(data []byte) string {
@@ -142,6 +145,67 @@ func TestServeCoreHelperStop(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+func TestCoreHelperPipeConcurrentReadWrite(t *testing.T) {
+	path := fmt.Sprintf(`\\.\pipe\hppdesk-core-test-%d-%d`, os.Getpid(), time.Now().UnixNano())
+	server, err := createCoreHelperPipe(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accepted := make(chan error, 1)
+	go func() { accepted <- acceptCoreHelperPipe(server, 2*time.Second) }()
+	client, err := connectCoreHelperPipe(path)
+	if err != nil {
+		_ = windows.CloseHandle(server)
+		t.Fatal(err)
+	}
+	if err = <-accepted; err != nil {
+		_ = windows.CloseHandle(server)
+		_ = windows.CloseHandle(client)
+		t.Fatal(err)
+	}
+	serverFile := os.NewFile(uintptr(server), path)
+	clientFile := os.NewFile(uintptr(client), path)
+	defer serverFile.Close()
+	defer clientFile.Close()
+
+	serverRead := make(chan result, 1)
+	clientRead := make(chan result, 1)
+	readOne := func(file *os.File, out chan<- result) {
+		kind, payload, err := readCoreFrame(bufio.NewReader(file))
+		out <- result{kind: kind, payload: payload, err: err}
+	}
+	go readOne(serverFile, serverRead)
+	go readOne(clientFile, clientRead)
+	time.Sleep(50 * time.Millisecond)
+
+	serverWrite := make(chan error, 1)
+	clientWrite := make(chan error, 1)
+	go func() { serverWrite <- writeCoreFrame(serverFile, coreFrameStop, nil) }()
+	go func() { clientWrite <- writeCoreFrame(clientFile, coreFrameLog, []byte("still alive")) }()
+	for name, ch := range map[string]chan error{"主程序": serverWrite, "助手": clientWrite} {
+		select {
+		case err := <-ch:
+			if err != nil {
+				t.Fatalf("%s写入失败：%v", name, err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("%s写入被并发挂起读取阻塞", name)
+		}
+	}
+	if got := <-serverRead; got.err != nil || got.kind != coreFrameLog || string(got.payload) != "still alive" {
+		t.Fatalf("主程序读取 = %c %q %v", got.kind, got.payload, got.err)
+	}
+	if got := <-clientRead; got.err != nil || got.kind != coreFrameStop || len(got.payload) != 0 {
+		t.Fatalf("助手读取 = %c %q %v", got.kind, got.payload, got.err)
+	}
+}
+
+type result struct {
+	kind    byte
+	payload []byte
+	err     error
 }
 
 func TestExtractProtectedDesktopKernel(t *testing.T) {

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"sync"
 	"time"
 
@@ -41,13 +42,18 @@ func DialHost() (io.ReadWriteCloser, error) {
 	deadline := time.Now().Add(2 * time.Second)
 	for {
 		h, err := windows.CreateFile(ptr, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, nil,
-			windows.OPEN_EXISTING, 0, 0)
+			windows.OPEN_EXISTING, windows.FILE_FLAG_OVERLAPPED, 0)
 		if err == nil {
 			if verifyErr := verifyPipeServerSystem(h); verifyErr != nil {
 				windows.CloseHandle(h)
 				return nil, verifyErr
 			}
-			return &pipeConn{handle: h}, nil
+			file := os.NewFile(uintptr(h), HostPipeName)
+			if file == nil {
+				windows.CloseHandle(h)
+				return nil, errors.New("无法打开高权限远程服务管道")
+			}
+			return &pipeConn{file: file}, nil
 		}
 		if time.Now().After(deadline) || (!errors.Is(err, windows.ERROR_FILE_NOT_FOUND) && !errors.Is(err, windows.ERROR_PIPE_BUSY)) {
 			if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) || errors.Is(err, windows.ERROR_PIPE_BUSY) {
@@ -89,36 +95,20 @@ func verifyPipeServerSystem(h windows.Handle) error {
 }
 
 type pipeConn struct {
-	handle    windows.Handle
+	file      *os.File
 	closeOnce sync.Once
 }
 
 func (c *pipeConn) Read(p []byte) (int, error) {
-	var n uint32
-	if err := windows.ReadFile(c.handle, p, &n, nil); err != nil {
-		return 0, err
-	}
-	return int(n), nil
+	return c.file.Read(p)
 }
 
 func (c *pipeConn) Write(p []byte) (int, error) {
-	total := 0
-	for len(p) > 0 {
-		var n uint32
-		if err := windows.WriteFile(c.handle, p, &n, nil); err != nil {
-			return total, err
-		}
-		if n == 0 {
-			return total, io.ErrShortWrite
-		}
-		total += int(n)
-		p = p[n:]
-	}
-	return total, nil
+	return c.file.Write(p)
 }
 
 func (c *pipeConn) Close() error {
-	c.closeOnce.Do(func() { _ = windows.CloseHandle(c.handle) })
+	c.closeOnce.Do(func() { _ = c.file.Close() })
 	return nil
 }
 
@@ -141,6 +131,43 @@ func copyHandle(dst, src windows.Handle) error {
 	for {
 		var n uint32
 		err := windows.ReadFile(src, buf, &n, nil)
+		if n > 0 {
+			if writeErr := writeAllHandle(dst, buf[:n]); writeErr != nil {
+				return writeErr
+			}
+		}
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return io.EOF
+		}
+	}
+}
+
+func copyHandleToWriter(dst io.Writer, src windows.Handle) error {
+	buf := make([]byte, 32*1024)
+	for {
+		var n uint32
+		err := windows.ReadFile(src, buf, &n, nil)
+		if n > 0 {
+			if writeErr := writeFull(dst, buf[:n]); writeErr != nil {
+				return writeErr
+			}
+		}
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return io.EOF
+		}
+	}
+}
+
+func copyReaderToHandle(dst windows.Handle, src io.Reader) error {
+	buf := make([]byte, 32*1024)
+	for {
+		n, err := src.Read(buf)
 		if n > 0 {
 			if writeErr := writeAllHandle(dst, buf[:n]); writeErr != nil {
 				return writeErr

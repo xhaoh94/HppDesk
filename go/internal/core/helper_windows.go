@@ -130,8 +130,10 @@ func createCoreHelperPipe(path string) (windows.Handle, error) {
 	}
 	// 任务启动或 UAC 确认可能需要一点时间；同名管道在上一次失败关闭后可能短暂处于释放中。
 	for range 20 {
+		// 必须使用重叠 I/O：管道同一句柄上会同时存在阻塞读取与停止帧写入，
+		// 同步句柄的并发读写会互相卡死，导致退出应用时无响应。
 		h, err := windows.CreateNamedPipe(ptr,
-			windows.PIPE_ACCESS_DUPLEX,
+			windows.PIPE_ACCESS_DUPLEX|windows.FILE_FLAG_OVERLAPPED,
 			windows.PIPE_TYPE_BYTE|windows.PIPE_READMODE_BYTE|windows.PIPE_WAIT|windows.PIPE_REJECT_REMOTE_CLIENTS,
 			1, 64*1024, 64*1024, 0, &sa)
 		if err == nil {
@@ -154,7 +156,7 @@ func connectCoreHelperPipe(path string) (windows.Handle, error) {
 	for range 40 {
 		h, err := windows.CreateFile(ptr,
 			windows.GENERIC_READ|windows.GENERIC_WRITE,
-			0, nil, windows.OPEN_EXISTING, 0, 0)
+			0, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_OVERLAPPED, 0)
 		if err == nil {
 			return h, nil
 		}
@@ -170,23 +172,39 @@ func connectCoreHelperPipe(path string) (windows.Handle, error) {
 var corePipeTimeout = errors.New("等待组网内核助手连接超时")
 
 func acceptCoreHelperPipe(h windows.Handle, timeout time.Duration) error {
-	result := make(chan error, 1)
-	go func() {
-		err := windows.ConnectNamedPipe(h, nil)
-		if errors.Is(err, windows.ERROR_PIPE_CONNECTED) {
-			err = nil
-		}
-		result <- err
-	}()
-	if timeout <= 0 {
-		return <-result
-	}
-	select {
-	case err := <-result:
+	event, err := windows.CreateEvent(nil, 1, 0, nil)
+	if err != nil {
 		return err
-	case <-time.After(timeout):
+	}
+	defer windows.CloseHandle(event)
+	overlapped := &windows.Overlapped{HEvent: event}
+	err = windows.ConnectNamedPipe(h, overlapped)
+	if err == nil || errors.Is(err, windows.ERROR_PIPE_CONNECTED) {
+		return nil
+	}
+	if !errors.Is(err, windows.ERROR_IO_PENDING) {
+		return err
+	}
+	wait := uint32(windows.INFINITE)
+	if timeout > 0 {
+		ms := timeout / time.Millisecond
+		if ms < 1 {
+			ms = 1
+		}
+		wait = uint32(ms)
+	}
+	state, err := windows.WaitForSingleObject(event, wait)
+	if err != nil {
+		return err
+	}
+	if state == uint32(windows.WAIT_TIMEOUT) {
+		_ = windows.CancelIoEx(h, overlapped)
+		var n uint32
+		_ = windows.GetOverlappedResult(h, overlapped, &n, true)
 		return corePipeTimeout
 	}
+	var n uint32
+	return windows.GetOverlappedResult(h, overlapped, &n, false)
 }
 
 func runCoreHelperTask() error {

@@ -69,10 +69,15 @@ func serviceControlHandler(control, eventType uint32, eventData, context uintptr
 type handleCloser struct {
 	once sync.Once
 	h    windows.Handle
+	file *os.File
 }
 
 func (c *handleCloser) Close() {
 	c.once.Do(func() {
+		if c.file != nil {
+			_ = c.file.Close()
+			return
+		}
 		if c.h == 0 {
 			return
 		}
@@ -239,7 +244,9 @@ func (s *serviceState) acceptLoop(sa windows.SecurityAttributes) {
 		if s.isStopped() {
 			return
 		}
-		flags := uint32(windows.PIPE_ACCESS_DUPLEX)
+		// 客户端句柄会在同一管道上同时转发命令与事件，必须使用重叠 I/O；
+		// 同步句柄上的挂起读取会阻塞写入，导致远程会话和退出卡死。
+		flags := uint32(windows.PIPE_ACCESS_DUPLEX | windows.FILE_FLAG_OVERLAPPED)
 		if first {
 			flags |= windows.FILE_FLAG_FIRST_PIPE_INSTANCE
 		}
@@ -271,7 +278,7 @@ func (s *serviceState) acceptLoop(sa windows.SecurityAttributes) {
 		s.listen = closer
 		s.mu.Unlock()
 
-		connectErr := windows.ConnectNamedPipe(h, nil)
+		connectErr := connectNamedPipe(h)
 		s.mu.Lock()
 		if s.listen == closer {
 			s.listen = nil
@@ -281,7 +288,7 @@ func (s *serviceState) acceptLoop(sa windows.SecurityAttributes) {
 			closer.Close()
 			return
 		}
-		if connectErr != nil && !errors.Is(connectErr, windows.ERROR_PIPE_CONNECTED) {
+		if connectErr != nil {
 			closer.Close()
 			continue
 		}
@@ -293,8 +300,34 @@ func (s *serviceState) acceptLoop(sa windows.SecurityAttributes) {
 	}
 }
 
+func connectNamedPipe(h windows.Handle) error {
+	event, err := windows.CreateEvent(nil, 1, 0, nil)
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(event)
+	overlapped := &windows.Overlapped{HEvent: event}
+	err = windows.ConnectNamedPipe(h, overlapped)
+	if err == nil || errors.Is(err, windows.ERROR_PIPE_CONNECTED) {
+		return nil
+	}
+	if !errors.Is(err, windows.ERROR_IO_PENDING) {
+		return err
+	}
+	if _, err := windows.WaitForSingleObject(event, windows.INFINITE); err != nil {
+		return err
+	}
+	var n uint32
+	return windows.GetOverlappedResult(h, overlapped, &n, false)
+}
+
 func (s *serviceState) handleClient(conn windows.Handle) {
-	closer := &handleCloser{h: conn}
+	file := os.NewFile(uintptr(conn), HostPipeName)
+	if file == nil {
+		_ = windows.CloseHandle(conn)
+		return
+	}
+	closer := &handleCloser{h: conn, file: file}
 	if !s.trackConn(closer, true) {
 		closer.Close()
 		return
@@ -304,27 +337,27 @@ func (s *serviceState) handleClient(conn windows.Handle) {
 		closer.Close()
 	}()
 	if err := validatePipeClient(conn); err != nil {
-		sendErrorEvent(conn, err.Error())
+		sendErrorEvent(file, err.Error())
 		return
 	}
-	line, rest, err := readFirstLine(conn, 5*time.Second)
+	line, rest, err := readFirstLine(file, 5*time.Second)
 	if err != nil {
-		sendErrorEvent(conn, err.Error())
+		sendErrorEvent(file, err.Error())
 		return
 	}
 	var head struct {
 		Op string `json:"op"`
 	}
 	if err := json.Unmarshal([]byte(line), &head); err != nil || head.Op != "host" {
-		sendErrorEvent(conn, "远程高权限服务仅支持被控端会话")
+		sendErrorEvent(file, "远程高权限服务仅支持被控端会话")
 		return
 	}
-	if err := s.runHostWorker(conn, line, rest, closer.Close); err != nil {
-		sendErrorEvent(conn, err.Error())
+	if err := s.runHostWorker(file, line, rest, closer.Close); err != nil {
+		sendErrorEvent(file, err.Error())
 	}
 }
 
-func sendErrorEvent(conn windows.Handle, detail string) {
+func sendErrorEvent(conn io.Writer, detail string) {
 	ev := struct {
 		State  string
 		Detail string
@@ -334,10 +367,24 @@ func sendErrorEvent(conn windows.Handle, detail string) {
 		return
 	}
 	data = append(data, '\n')
-	_ = writeAllHandle(conn, data)
+	_ = writeFull(conn, data)
 }
 
-func readFirstLine(conn windows.Handle, timeout time.Duration) (string, []byte, error) {
+func writeFull(w io.Writer, data []byte) error {
+	for len(data) > 0 {
+		n, err := w.Write(data)
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return io.ErrShortWrite
+		}
+		data = data[n:]
+	}
+	return nil
+}
+
+func readFirstLine(conn io.Reader, timeout time.Duration) (string, []byte, error) {
 	type result struct {
 		line string
 		rest []byte
@@ -357,7 +404,7 @@ func readFirstLine(conn windows.Handle, timeout time.Duration) (string, []byte, 
 	}
 }
 
-func readLineRaw(h windows.Handle, limit int) (string, []byte, error) {
+func readLineRaw(r io.Reader, limit int) (string, []byte, error) {
 	buf := make([]byte, 0, 4096)
 	chunk := make([]byte, 4096)
 	for {
@@ -379,8 +426,7 @@ func readLineRaw(h windows.Handle, limit int) (string, []byte, error) {
 		if len(buf) > limit {
 			return "", nil, errors.New("远程命令过大")
 		}
-		var n uint32
-		err := windows.ReadFile(h, chunk, &n, nil)
+		n, err := r.Read(chunk)
 		if n > 0 {
 			buf = append(buf, chunk[:n]...)
 			continue
@@ -447,7 +493,7 @@ func queryActiveUserToken(session uint32) (windows.Token, error) {
 	return token, nil
 }
 
-func (s *serviceState) runHostWorker(client windows.Handle, firstLine string, rest []byte, closeClient func()) error {
+func (s *serviceState) runHostWorker(client *os.File, firstLine string, rest []byte, closeClient func()) error {
 	session := windows.WTSGetActiveConsoleSessionId()
 	if session == 0xFFFFFFFF {
 		return errors.New("当前没有活动控制台会话")
@@ -565,12 +611,12 @@ func (s *serviceState) runHostWorker(client windows.Handle, firstLine string, re
 	go func() {
 		defer copies.Done()
 		defer close(stdoutDone)
-		_ = copyHandle(client, stdoutRead)
+		_ = copyHandleToWriter(client, stdoutRead)
 	}()
 	copies.Add(1)
 	go func() {
 		defer copies.Done()
-		_ = copyHandle(stdinWrite, client)
+		_ = copyReaderToHandle(stdinWrite, client)
 		closeStdinWrite()
 	}()
 

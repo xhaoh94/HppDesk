@@ -45,22 +45,43 @@ func RemoteServiceStatus() (installed, running bool) {
 }
 
 // RemoteServiceAvailable reports whether the configured privileged host
-// worker transport is ready.
+// worker transport is ready and its installed components match the bundled
+// ones. An outdated service binary must not carry privileged sessions.
 func RemoteServiceAvailable() bool {
-	_, running := RemoteServiceStatus()
-	return running
+	installed, running := RemoteServiceStatus()
+	return installed && running && remoteServiceComponentsCurrent()
 }
 
 // EnsureRemoteServiceEnabled makes sure the Windows high-privilege remote
-// service is installed and running. It only prompts for elevation when the
-// service is not already running, so enabling remote access after the first
-// successful setup does not show UAC again.
+// service is installed, running and up to date. It prompts for elevation only
+// when the service is missing, stopped or its bundled components changed, so
+// toggling remote access again does not show UAC.
 func EnsureRemoteServiceEnabled() error {
 	installed, running := RemoteServiceStatus()
-	if installed && running {
+	if installed && running && remoteServiceComponentsCurrent() {
 		return nil
 	}
 	return SetRemoteServiceEnabled(true)
+}
+
+func remoteServiceComponentsCurrent() bool {
+	exe, err := os.Executable()
+	if err != nil {
+		return false
+	}
+	return remoteServiceComponentsMatch(filepath.Dir(exe))
+}
+
+// remoteServiceComponentsMatch 报告受保护目录中的服务组件是否与主程序
+// 同目录下的内置组件一致，避免升级开发版后继续运行旧服务协议。
+func remoteServiceComponentsMatch(srcDir string) bool {
+	target, err := remoteServiceBinaryPath()
+	if err != nil {
+		return false
+	}
+	mediaTarget := filepath.Join(filepath.Dir(target), remoteServiceMediaName)
+	return sameFileContent(filepath.Join(srcDir, remoteServiceExeName), target) &&
+		sameFileContent(filepath.Join(srcDir, remoteServiceMediaName), mediaTarget)
 }
 
 // SetRemoteServiceEnabled installs/starts or stops/removes the Windows
