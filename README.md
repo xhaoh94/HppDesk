@@ -260,6 +260,7 @@ Linux 的三种安装包各自使用独立更新通道，避免互相覆盖：
 发布 0.3 时，`latest.json` 中的 `platforms.windows-x86_64` 指向该次构建的 **NSIS 安装包**（例如 `hppet-setup-0.3.0-amd64.exe`），`platforms.linux-x86_64` 指向 **完整版 AppImage**（`hppet-linux-x86_64.AppImage`），`platforms.linux-x86_64-lite` 指向 **系统依赖版 AppImage**（`hppet-linux-x86_64-lite.AppImage`），`platforms.linux-x86_64-tar` 指向 **tar.gz**（`hppet-<版本>-linux-amd64.tar.gz`），并分别填写对应安装包的 minisign 签名。0.2 的更新器可以直接调用 Windows 安装包。
 
 - 安装器优先沿用 0.2 卸载项 `hppet` 记录的原目录，包括自定义路径。升级后仅保留 `com.hplusplus.hppdesk` 卸载项，后续更新继续使用该目录。
+- 兼容旧 0.3.2 安装标识 `com.ylk.hppet`：新版安装程序会原地替换其程序与卸载器并清理旧卸载项；卸载维护入口同时兼容 `hppdesk.exe` / `hppet.exe` / `hppet-desktop.exe` 历史入口名。
 - 两个版本已分别登记时，合并到 0.2 目录并清理另一目录的程序文件。保留用户其他文件和 `%APPDATA%\com.hplusplus.hppdesk` 下的配置。
 - 无法确认原目录时会停止自动升级。可从托盘退出 hppet，手动运行安装包并选中已有主程序的目录。文件仍被占用时也会停止安装。
 

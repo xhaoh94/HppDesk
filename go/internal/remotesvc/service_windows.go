@@ -6,7 +6,6 @@ package remotesvc
 
 import (
 	"bytes"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -654,9 +653,11 @@ func sessionSystemToken(session uint32) (windows.Token, error) {
 		windows.SecurityImpersonation, windows.TokenPrimary, &token); err != nil {
 		return 0, err
 	}
-	var raw [4]byte
-	binary.LittleEndian.PutUint32(raw[:], session)
-	if err := windows.SetTokenInformation(token, windows.TokenSessionId, &raw[0], uint32(len(raw))); err != nil {
+	// SetTokenInformation 会用 ProbeForRead 按 ULONG 对齐检查缓冲区；
+	// [4]byte 只有 1 字节对齐，编译器可能把它放在非 4 字节对齐位置，
+	// 导致返回 ERROR_NOACCESS。使用 uint32 保证 4 字节对齐。
+	raw := session
+	if err := windows.SetTokenInformation(token, windows.TokenSessionId, (*byte)(unsafe.Pointer(&raw)), 4); err != nil {
 		token.Close()
 		return 0, err
 	}

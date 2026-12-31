@@ -14,6 +14,7 @@ $reg = "Software\$id"
 $regPath = "HKCU:\$reg\Uninstall"
 $current = "$regPath\com.hplusplus.hppdesk"
 $old = "$regPath\hppet"
+$legacy032 = "$regPath\com.ylk.hppet"
 $chosen = "$base\我选的 应用目录 & friends"
 $dup = "$base\local\Programs\hppet"
 if ((Test-Path -LiteralPath $base) -or (Test-Path -LiteralPath "HKCU:\$reg")) { throw '临时路径已存在' }
@@ -21,7 +22,7 @@ if ((Test-Path -LiteralPath $base) -or (Test-Path -LiteralPath "HKCU:\$reg")) { 
 function Clear-ProbeEntries {
     if ($id -notmatch '^HppetUpgradeTest[0-9a-f]{32}$' -or $reg -ne "Software\$id") { throw '测试注册表路径异常' }
     $root = [Microsoft.Win32.Registry]::CurrentUser
-    foreach ($entry in @("$reg\Uninstall\hppet", "$reg\Uninstall\com.hplusplus.hppdesk", "$reg\Uninstall", $reg)) {
+    foreach ($entry in @("$reg\Uninstall\hppet", "$reg\Uninstall\com.ylk.hppet", "$reg\Uninstall\com.hplusplus.hppdesk", "$reg\Uninstall", $reg)) {
         $root.DeleteSubKey($entry, $false) # 仅限指定的空子项
     }
 }
@@ -92,8 +93,8 @@ func mustWD(t *testing.T) string {
         $s = $s.Replace('Software\Microsoft\Windows\CurrentVersion',$reg).Replace('$LOCALAPPDATA',"$base\local").Replace('$SMPROGRAMS',"$base\start").Replace('$DESKTOP',"$base\desktop")
         $s = $s.Replace('HKLM "Software\Classes\CLSID\${HP_UNLOCK_CLSID}\InprocServer32"', "HKCU `"$reg\UnlockProbe`"")
         # 仅允许读取 64 位解锁组件注册项；其余路径必须全部隔离到临时目录。
-        $isolated = $s -replace 'ReadRegStr \$R[89] HKLM[^\r\n]*', ''
-        if ($isolated -match 'Software\\Microsoft|HKLM|\$(APPDATA|LOCALAPPDATA|SMPROGRAMS|DESKTOP)|build\\windows\\installer.nsh' -or !$isolated.Contains($reg)) {
+        $s = $s -replace 'ReadRegStr \$R[89] HKLM[^\r\n]*', ''
+        if ($s -match 'Software\\Microsoft|HKLM|\$(APPDATA|LOCALAPPDATA|SMPROGRAMS|DESKTOP)|build\\windows\\installer.nsh' -or !$s.Contains($reg)) {
             throw "安装器未完成隔离 $file"
         }
         Set-Content -LiteralPath "$base\$file" -Value $s -Encoding utf8BOM
@@ -223,6 +224,16 @@ try {
     Invoke-UpgradeProbe -flags @('/S',"/D=$manual")
     Assert-Probe ((Get-ItemProperty $current).InstallLocation -eq $manual -and !(Test-Path "$manual\hppet")) '丢失卸载项后手动选择旧目录'
     Uninstall-Probe $manual
+
+    $old032 = "$base\旧版032目录"
+    Add-ProbeEntry $legacy032 $old032 '0.3.2'
+    Set-ItemProperty -LiteralPath $legacy032 -Name RemoteFiles -Value 1
+    Set-Content -LiteralPath "$old032\hppet-remote.exe" -Value 'old'
+    Set-Content -LiteralPath "$old032\hppet-media.dll" -Value 'old'
+    Invoke-UpgradeProbe -flags @('/P')
+    Assert-Probe ((Get-ItemProperty $current).InstallLocation -eq $old032 -and !(Test-Path $legacy032) -and
+        (Get-FileHash "$old032\hppdesk.exe").Hash -eq (Get-FileHash "$base\hppdesk.exe").Hash) '0.3.2 旧安装标识原地迁移并清理旧卸载项'
+    Uninstall-Probe $old032
 
     Set-Content -LiteralPath "$dup\icon.png" -Value '用户图标'
     Invoke-UpgradeProbe -flags @('/S')

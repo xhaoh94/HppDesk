@@ -3,10 +3,12 @@
 !include "TextFunc.nsh"
 !define HP_ROOT "Software\Microsoft\Windows\CurrentVersion\Uninstall"
 !define HP_LEGACY "${HP_ROOT}\hppet"
+!define HP_LEGACY_032 "${HP_ROOT}\com.ylk.hppet"
 !define HP_CURRENT "${HP_ROOT}\com.hplusplus.hppdesk"
 !define HP_UNLOCK_CLSID "{6C7F2D9E-4A2B-4C91-8D66-1F33F1A7B5E0}"
 
 Var HpOld
+Var HpOld032
 Var HpCurrent
 Var HpTarget
 Var HpStage
@@ -27,6 +29,7 @@ Var HpUnDir
 Var HpHadRemote
 Var HpHasRemote
 Var HpBackupRemote
+Var HpRemoteDir
 Var HpNewRemote
 Var HpBackupMedia
 Var HpNewMedia
@@ -116,6 +119,7 @@ FunctionEnd
   ${EndIf}
   !insertmacro HpFindInstall "${HP_LEGACY}" $HpOld
   !insertmacro HpFindInstall "${HP_CURRENT}" $HpCurrent
+  !insertmacro HpFindInstall "${HP_LEGACY_032}" $HpOld032
   ${If} $HpCurrent != ""
     ${IfNot} ${FileExists} "$HpCurrent\hppdesk.exe"
     ${AndIfNot} ${FileExists} "$HpCurrent\hppet.exe"
@@ -128,6 +132,12 @@ FunctionEnd
   StrCpy $HpTarget $HpOld
   ${If} $HpTarget == ""
     StrCpy $HpTarget $HpCurrent
+  ${EndIf}
+  ${If} $HpTarget == ""
+    ${If} $HpOld032 != ""
+      StrCpy $HpTarget $HpOld032
+      ReadRegDWORD $HpHadRemote HKCU "${HP_LEGACY_032}" "RemoteFiles"
+    ${EndIf}
   ${EndIf}
   ${If} $HpUpdate == 1
     ${IfNot} ${Silent}
@@ -202,6 +212,10 @@ Section "-HppetPrepare"
     ${If} $INSTDIR != $HpTarget
       !insertmacro HpStop 2 "检测到已有安装，请使用原目录 $HpTarget 进行升级。"
     ${EndIf}
+    ; 升级前先正常关闭仍在本安装目录运行的旧实例（含托盘驻留），
+    ; 避免 HpWaitFile 因 exe 被占用直接失败。
+    Push "$HpTarget"
+    Call CloseApp
     Push "$HpTarget\hppdesk.exe"
     Call HpWaitFile
     Push "$HpTarget\hppet.exe"
@@ -238,11 +252,24 @@ Section "-HppetPrepare"
   ${AndIf} $HpCurrent != ""
     !insertmacro HpWaitRemote "" "$HpCurrent"
   ${EndIf}
+  ${If} $HpOld032 != ""
+  ${AndIf} $HpOld032 == $HpTarget
+    !insertmacro HpWaitRemote "" "$HpTarget"
+  ${EndIf}
   ${If} $HpHadRemote != 1
-  ${OrIf} $HpCurrent != $HpTarget
-    ${If} ${FileExists} "$HpTarget\hppet-remote.exe"
-    ${OrIf} ${FileExists} "$HpTarget\hppet-media.dll"
-      !insertmacro HpStop 2 "安装目录中存在同名远程文件，请先移走原文件再安装。"
+    ${If} $HpOld032 != $HpTarget
+      ${If} ${FileExists} "$HpTarget\hppet-remote.exe"
+      ${OrIf} ${FileExists} "$HpTarget\hppet-media.dll"
+        !insertmacro HpStop 2 "安装目录中存在同名远程文件，请先移走原文件再安装。"
+      ${EndIf}
+    ${EndIf}
+  ${Else}
+    ${If} $HpCurrent != $HpTarget
+    ${AndIf} $HpOld032 != $HpTarget
+      ${If} ${FileExists} "$HpTarget\hppet-remote.exe"
+      ${OrIf} ${FileExists} "$HpTarget\hppet-media.dll"
+        !insertmacro HpStop 2 "安装目录中存在同名远程文件，请先移走原文件再安装。"
+      ${EndIf}
     ${EndIf}
   ${EndIf}
   ClearErrors
@@ -399,10 +426,21 @@ Function HpCommit
     !insertmacro HpBackup "$HpCurrent" "hppet.exe" $HpDuplicateOldExe
     !insertmacro HpBackup "$HpCurrent" "Uninstall.exe" $HpDuplicateUninstall
   ${EndIf}
-  ${If} $HpHadRemote == 1
-  ${AndIf} $HpCurrent != ""
-    !insertmacro HpBackup "$HpCurrent" "hppet-remote.exe" $HpBackupRemote
-    !insertmacro HpBackup "$HpCurrent" "hppet-media.dll" $HpBackupMedia
+  ; 兼容旧 0.3.2 目录：此时目标目录就是远程组件来源目录。
+  StrCpy $HpRemoteDir ""
+  ${If} $HpCurrent != ""
+    ${If} $HpHadRemote == 1
+      StrCpy $HpRemoteDir "$HpCurrent"
+      !insertmacro HpBackup "$HpCurrent" "hppet-remote.exe" $HpBackupRemote
+      !insertmacro HpBackup "$HpCurrent" "hppet-media.dll" $HpBackupMedia
+    ${EndIf}
+  ${Else}
+    ${If} $HpOld032 != ""
+    ${AndIf} $HpOld032 == $HpTarget
+      StrCpy $HpRemoteDir "$HpTarget"
+      !insertmacro HpBackup "$HpTarget" "hppet-remote.exe" $HpBackupRemote
+      !insertmacro HpBackup "$HpTarget" "hppet-media.dll" $HpBackupMedia
+    ${EndIf}
   ${EndIf}
   ClearErrors
   Rename "$HpStage\hppdesk.exe" "$HpTarget\hppdesk.exe"
@@ -435,6 +473,12 @@ Function HpCommit
   ${OrIf} $0 == "hppet"
     ClearErrors
     DeleteRegKey HKCU "${HP_LEGACY}"
+    IfErrors hp_failed
+  ${EndIf}
+  ${If} $HpOld032 != ""
+  ${AndIf} $HpOld032 == $HpTarget
+    ClearErrors
+    DeleteRegKey HKCU "${HP_LEGACY_032}"
     IfErrors hp_failed
   ${EndIf}
   ; 0.2 目录可能包含用户自己保存的同名图标。程序所需的图标已内嵌。
@@ -470,11 +514,11 @@ Function HpCommit
     ${If} $HpNewRemote == 1
       Delete "$HpTarget\hppet-remote.exe"
     ${EndIf}
-    !insertmacro HpRestore "$HpCurrent" "hppet-remote.exe" $HpBackupRemote
+    !insertmacro HpRestore "$HpRemoteDir" "hppet-remote.exe" $HpBackupRemote
     ${If} $HpNewMedia == 1
       Delete "$HpTarget\hppet-media.dll"
     ${EndIf}
-    !insertmacro HpRestore "$HpCurrent" "hppet-media.dll" $HpBackupMedia
+    !insertmacro HpRestore "$HpRemoteDir" "hppet-media.dll" $HpBackupMedia
     ${If} $HpNewExe == 1
       Delete "$HpTarget\hppdesk.exe"
     ${EndIf}
@@ -557,6 +601,9 @@ FunctionEnd
 
 ; 不让框架按目录关闭无关进程，卸载确认页仍展示真实路径。
 Section "un.-HppetPrepare"
+  ; 卸载前先关闭本安装目录中的运行实例，避免后面的文件等待超时。
+  Push "$INSTDIR"
+  Call un.CloseApp
   Push "$INSTDIR\hppdesk.exe"
   Call un.HpWaitFile
   Push "$INSTDIR\hppet.exe"

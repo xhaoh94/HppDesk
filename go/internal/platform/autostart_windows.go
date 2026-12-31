@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -21,7 +22,14 @@ import (
 )
 
 const taskName = "hppet-autostart"
-const installKey = `Software\Microsoft\Windows\CurrentVersion\Uninstall\com.hplusplus.hppdesk`
+
+// 旧版曾使用过不同的安装标识；读取安装目录时一并兼容，避免卸载/同步自启
+// 因找不到主程序而被误判为非安装版。
+var installKeys = []string{
+	`Software\Microsoft\Windows\CurrentVersion\Uninstall\com.hplusplus.hppdesk`,
+	`Software\Microsoft\Windows\CurrentVersion\Uninstall\com.ylk.hppet`,
+	`Software\Microsoft\Windows\CurrentVersion\Uninstall\hppet`,
+}
 
 type loginTask struct {
 	XMLName xml.Name `xml:"Task"`
@@ -70,13 +78,22 @@ func (t loginTask) current(exe string) bool {
 		strings.TrimSpace(t.Exec[0].Arguments) == "--autostart"
 }
 
+func (t loginTask) runLevel() string {
+	level := strings.TrimSpace(t.RunLevel)
+	if level == "" {
+		// schtasks /XML 会省略默认的 LeastPrivilege，缺省不是“需要提权”。
+		return "LeastPrivilege"
+	}
+	return level
+}
+
 func (t loginTask) needsRepair(exe string) bool {
 	if !t.belongsToApp() || !t.enabled() {
 		return false
 	}
 	s := t.Settings
 	// 这三项缺省时，计划任务会限制电池供电及最长运行时间。
-	return !t.current(exe) || t.Logon[0].UserID == "" || t.RunLevel != "LeastPrivilege" ||
+	return !t.current(exe) || t.Logon[0].UserID == "" || !strings.EqualFold(t.runLevel(), "LeastPrivilege") ||
 		s.DisallowStartIfOnBatteries == nil || *s.DisallowStartIfOnBatteries ||
 		s.StopIfGoingOnBatteries == nil || *s.StopIfGoingOnBatteries ||
 		s.ExecutionTimeLimit != "PT0S"
@@ -214,7 +231,7 @@ func setAutoStartDirect(enable bool) error {
 	if t.XMLName.Local == "" {
 		return nil
 	}
-	if !strings.EqualFold(filepath.Clean(t.path()), filepath.Clean(exe)) {
+	if !strings.EqualFold(filepath.Clean(t.path()), filepath.Clean(exe)) && !sameInstallDir(t.path(), exe) {
 		return fmt.Errorf("计划任务属于其他安装目录，未删除")
 	}
 	out, err := taskCommand("/Delete", "/TN", taskName, "/F")
@@ -238,15 +255,43 @@ func SetAutoStart(enable bool) error {
 	return nil
 }
 
-// 自动修复只由实际安装的版本执行，调试版、便携副本和测试程序不接管任务。
-func installedExecutable(exe string) bool {
-	k, err := registry.OpenKey(registry.CURRENT_USER, installKey, registry.QUERY_VALUE)
-	if err != nil {
+// executableInInstallDir 判断 exe 是否为安装目录中的主程序（兼容历代文件名）。
+func executableInInstallDir(dir, exe string) bool {
+	if !filepath.IsAbs(dir) {
 		return false
 	}
-	defer k.Close()
-	dir, _, err := k.GetStringValue("InstallLocation")
-	return err == nil && filepath.IsAbs(dir) && strings.EqualFold(filepath.Join(dir, "hppet.exe"), filepath.Clean(exe))
+	base := strings.ToLower(filepath.Base(exe))
+	switch base {
+	case "hppdesk.exe", "hppet.exe", "hppet-desktop.exe":
+	default:
+		return false
+	}
+	return strings.EqualFold(filepath.Clean(filepath.Join(dir, base)), filepath.Clean(exe))
+}
+
+// sameInstallDir 判断计划任务入口与当前程序是否位于同一安装目录，
+// 用于兼容任务仍指向旧文件名 hppet.exe/hppet-desktop.exe 的升级场景。
+func sameInstallDir(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	return strings.EqualFold(filepath.Clean(filepath.Dir(a)), filepath.Clean(filepath.Dir(b)))
+}
+
+// 自动修复只由实际安装的版本执行，调试版、便携副本和测试程序不接管任务。
+func installedExecutable(exe string) bool {
+	for _, key := range installKeys {
+		k, err := registry.OpenKey(registry.CURRENT_USER, key, registry.QUERY_VALUE)
+		if err != nil {
+			continue
+		}
+		dir, _, err := k.GetStringValue("InstallLocation")
+		_ = k.Close()
+		if err == nil && executableInInstallDir(dir, exe) {
+			return true
+		}
+	}
+	return false
 }
 
 func EnsureAutoStartCurrent() (bool, error) {
@@ -305,13 +350,18 @@ func HandleAutoStartMaintenance(arg string) bool {
 		if err != nil {
 			os.Exit(1)
 		}
-		if installedExecutable(exe) {
-			t, err := readTask()
+		// 卸载清理不应再依赖注册表安装标识：旧版曾因安装标识/文件名不匹配
+		// 直接退出，导致卸载器报“无法清理开机自启”。这里只删除确实属于本安装
+		// 目录的任务，仍避免误删其他目录的同名任务。
+		t, err := readTask()
+		if err != nil {
+			os.Exit(1)
+		}
+		if t.belongsToApp() && sameInstallDir(t.path(), exe) {
+			out, err := taskCommand("/Delete", "/TN", taskName, "/F")
 			if err != nil {
-				os.Exit(1)
-			}
-			if t.belongsToApp() && strings.EqualFold(filepath.Clean(t.path()), filepath.Clean(exe)) {
-				if err = setAutoStartDirect(false); err != nil {
+				msg := strings.TrimSpace(decodeSchtasksOutput(out))
+				if exit, ok := err.(interface{ ExitCode() int }); !ok || exit.ExitCode() != 1 || !taskNotFound(msg) {
 					os.Exit(1)
 				}
 			}
@@ -354,11 +404,40 @@ func decodeSchtasksOutput(b []byte) string {
 		}
 		return strings.TrimPrefix(string(utf16.Decode(units)), "\ufeff")
 	}
-	if !utf8.Valid(b) {
-		units := make([]uint16, len(b))
-		if n, err := windows.MultiByteToWideChar(1, 0, &b[0], int32(len(b)), &units[0], int32(len(units))); err == nil {
-			return windows.UTF16ToString(units[:n])
-		}
+	if utf8.Valid(b) {
+		return string(b)
+	}
+	// MyGo 生成的程序清单启用了 activeCodePage=UTF-8，进程内 CP_OEMCP
+	// 会变成 65001；而 schtasks.exe 的错误文本仍按系统 OEM 代码页输出。
+	// 直接读取系统 OEMCP，避免在中文等双字节代码页系统上解码失败导致
+	// 无法识别“任务不存在”。
+	if text, ok := decodeCodePage(b, systemOEMCodePage()); ok {
+		return text
 	}
 	return string(b)
+}
+
+func systemOEMCodePage() uint32 {
+	key, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Control\Nls\CodePage`,
+		registry.QUERY_VALUE|registry.WOW64_64KEY)
+	if err == nil {
+		defer key.Close()
+		if value, _, err := key.GetStringValue("OEMCP"); err == nil {
+			if n, err := strconv.ParseUint(strings.TrimSpace(value), 10, 32); err == nil && n > 0 && n < 65536 {
+				return uint32(n)
+			}
+		}
+	}
+	return 1
+}
+
+func decodeCodePage(b []byte, codePage uint32) (string, bool) {
+	if len(b) == 0 {
+		return "", true
+	}
+	units := make([]uint16, len(b))
+	if n, err := windows.MultiByteToWideChar(codePage, 0, &b[0], int32(len(b)), &units[0], int32(len(units))); err == nil {
+		return windows.UTF16ToString(units[:n]), true
+	}
+	return "", false
 }
