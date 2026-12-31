@@ -63,6 +63,10 @@ type App struct {
 	DataDir string
 	Prefs   core.UiPrefs
 
+	// 可替换的系统服务探测/授权入口，便于测试避免弹出真实 UAC。
+	hostServiceRunning func() bool
+	ensureHostService  func() error
+
 	Running           *ui.Signal[bool]
 	Status            *ui.Signal[core.EngineStatus]
 	Peers             *ui.Signal[[]core.PeerInfo]

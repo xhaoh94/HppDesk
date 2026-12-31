@@ -51,6 +51,13 @@ func RemoteServiceAvailable() bool {
 	return running
 }
 
+// EnsureRemoteServiceEnabled installs, updates and starts the Windows
+// high-privilege remote service. It is called whenever the user enables remote
+// access so a normal user receives the UAC prompt required by the operation.
+func EnsureRemoteServiceEnabled() error {
+	return SetRemoteServiceEnabled(true)
+}
+
 // SetRemoteServiceEnabled installs/starts or stops/removes the Windows
 // high-privilege remote service, prompting for elevation when necessary.
 func SetRemoteServiceEnabled(enabled bool) error {

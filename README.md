@@ -69,7 +69,7 @@ EasyTier 组网客户端，使用 Go + [mygo](https://github.com/egoist/mygo) �
 
 默认使用 H.264。选择 H.265 或 AV1 时，电脑需能从 `PATH` 启动 FFmpeg。被控端分别需要 `libx265` 或 `libaom-av1`，桌面查看端分别需要 `hevc` 或 `libdav1d`。这些编解码器使用 CPU，帧率偏低时可调低分辨率或改用 H.264。安卓使用系统解码器，支持的编码取决于设备；连接时若本机不支持所选编码或电脑缺少对应编码器，会自动改用可用的编码并按设备保存结果。
 
-仅共享主显示器的 SDR 画面。Windows 安装版会在「远程 → 本机」启用「高权限远程服务」（系统服务 `HppDeskRemote`）：由受保护的 SYSTEM 服务为当前活动会话启动交互式 SYSTEM worker，可跟随并操作管理员窗口、UAC 提权提示和锁屏界面，会话工具栏同时提供「Ctrl+Alt+Del」按钮。服务与远程组件位于 `%ProgramData%\hppdesk`，普通用户只有读取和执行权限；未安装或未启用服务时会回退到普通用户权限 worker，无法操作管理员窗口、UAC 和锁屏界面，但仍可使用已保存的系统密码解锁。便携或开发版可在远程设置中开启该服务（会弹出 UAC），或执行 `hppdesk.exe --install-remote-service`；卸载执行 `--remove-remote-service`。连接失败时请检查对方是否启用了对应访问方式，以及防火墙是否允许受信网络中的 `hppet-remote.exe` 使用 TCP 17444 和动态 UDP 端口。无需公网端口映射。
+仅共享主显示器的 SDR 画面。Windows 上开启「允许远程访问」时会请求管理员权限（UAC）并自动安装、更新和启动高权限远程服务（系统服务 `HppDeskRemote`）：由受保护的 SYSTEM 服务为当前活动会话启动交互式 SYSTEM worker，可跟随并操作管理员窗口、UAC 提权提示和锁屏界面，会话工具栏同时提供「Ctrl+Alt+Del」按钮。服务与远程组件位于 `%ProgramData%\hppdesk`，普通用户只有读取和执行权限；未安装或未启用服务时会回退到普通用户权限 worker，无法操作管理员窗口、UAC 和锁屏界面，但仍可使用已保存的系统密码解锁。便携或开发版同样在开启「允许远程访问」时弹出 UAC，也可手动执行 `hppdesk.exe --install-remote-service`；卸载执行 `--remove-remote-service`。连接失败时请检查对方是否启用了对应访问方式，以及防火墙是否允许受信网络中的 `hppet-remote.exe` 使用 TCP 17444 和动态 UDP 端口。无需公网端口映射。
 
 ### 用安卓手机测试
 
@@ -138,7 +138,7 @@ go tool mygo build                 # 构建当前平台，产物在 dist/<os>-<a
 go tool mygo build -skip-installer # 跳过 NSIS 安装包
 ```
 
-Windows 界面默认以普通用户权限运行；创建虚拟网卡时由独立提权助手（计划任务 `hppdesk-core-helper`，未注册时首次连接弹出 UAC 授权）启动内嵌 EasyTier 内核。助手与受保护内核文件位于 `%ProgramData%\hppdesk`，普通用户只有读取/执行权限。安装或更新新版时会注册 `HppDeskRemote` 高权限远程服务、受保护的提权助手，修复已启用的旧自启任务，并保持未开启或手动禁用的任务原样。远程设置中的「高权限远程服务」开关需要时弹出一次 UAC，用于在便携或开发环境中安装、启用或停用该服务。开机自启通过计划任务 `hppet-autostart` 以普通权限在当前用户登录时启动，允许使用电池供电，运行时间不限。
+Windows 界面默认以普通用户权限运行；创建虚拟网卡时由独立提权助手（计划任务 `hppdesk-core-helper`，未注册时首次连接弹出 UAC 授权）启动内嵌 EasyTier 内核。助手与受保护内核文件位于 `%ProgramData%\hppdesk`，普通用户只有读取/执行权限。安装或更新新版时会注册 `HppDeskRemote` 高权限远程服务、受保护的提权助手，修复已启用的旧自启任务，并保持未开启或手动禁用的任务原样。开启「允许远程访问」时会弹出 UAC 完成高权限远程服务的安装或更新，无需单独设置开关。开机自启通过计划任务 `hppet-autostart` 以普通权限在当前用户登录时启动，允许使用电池供电，运行时间不限。
 
 Linux 桌面端支持 X11 和 Wayland。开机自启使用 `~/.config/autostart/hppet.desktop`。
 

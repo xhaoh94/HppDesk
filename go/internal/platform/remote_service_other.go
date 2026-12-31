@@ -14,6 +14,10 @@ func RemoteServiceStatus() (installed, running bool) { return false, false }
 // service is currently running.
 func RemoteServiceAvailable() bool { return false }
 
+// EnsureRemoteServiceEnabled is a no-op on platforms without the Windows
+// high-privilege remote service.
+func EnsureRemoteServiceEnabled() error { return nil }
+
 // SetRemoteServiceEnabled installs/starts or stops/removes the Windows
 // high-privilege remote service. It is unavailable on other platforms.
 func SetRemoteServiceEnabled(bool) error { return errRemoteServiceUnsupported }

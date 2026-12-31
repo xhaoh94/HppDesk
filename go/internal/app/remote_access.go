@@ -18,7 +18,39 @@ func (a *App) enableRemote(scope remote.ListenScope) {
 		return
 	}
 	r := a.remote
-	if r.worker != nil || len(r.views.Peek()) > 0 || r.resume.Peek() != nil || r.saving.Peek() {
+	if r.worker != nil || len(r.views.Peek()) > 0 || r.resume.Peek() != nil || r.saving.Peek() || r.serviceBusy.Peek() {
+		return
+	}
+	if !r.passwordSet.Peek() {
+		r.editing.Set(true)
+		a.Toast.Set("请先设置访问密码，再开启远程访问")
+		return
+	}
+	if runtime.GOOS == "windows" && !a.remoteHostServiceReady() {
+		r.serviceBusy.Set(true)
+		ctx := ui.Current()
+		go func() {
+			err := a.ensureRemoteHostService()
+			ctx.Post(func() {
+				r.serviceBusy.Set(false)
+				if a.closed {
+					return
+				}
+				if err != nil {
+					a.Toast.Set(err.Error())
+					return
+				}
+				a.finishEnableRemote(scope)
+			})
+		}()
+		return
+	}
+	a.finishEnableRemote(scope)
+}
+
+func (a *App) finishEnableRemote(scope remote.ListenScope) {
+	r := a.remote
+	if a.isAndroid() || r.worker != nil || len(r.views.Peek()) > 0 || r.resume.Peek() != nil || r.saving.Peek() {
 		return
 	}
 	if !r.passwordSet.Peek() {
@@ -280,97 +312,17 @@ func (a *App) remoteHostPrivileged() bool {
 	return runtime.GOOS == "windows" && !a.isAndroid() && platform.RemoteServiceAvailable()
 }
 
-func (a *App) refreshRemoteServiceStatus(force bool) {
-	if runtime.GOOS != "windows" || a.isAndroid() {
-		return
-	}
-	r := a.remote
-	if r == nil {
-		return
-	}
-	if r.serviceBusy.Peek() {
-		return
-	}
-	if !force && time.Since(r.serviceChecked) < 2*time.Second {
-		return
-	}
-	r.serviceChecked = time.Now()
-	installed, running := platform.RemoteServiceStatus()
-	if r.serviceInstalled.Peek() != installed {
-		r.serviceInstalled.Set(installed)
-	}
-	if r.serviceRunning.Peek() != running {
-		r.serviceRunning.Set(running)
-	}
+func (a *App) remoteHostServiceReady() bool {
+	// 生产环境每次开启远程访问都通过 UAC 确保高权限服务已安装、最新且正在运行。
+	// 测试可注入 hostServiceRunning 跳过真实提权。
+	return a.hostServiceRunning != nil && a.hostServiceRunning()
 }
 
-func (a *App) setRemoteService(enable bool) {
-	r := a.remote
-	if r == nil || runtime.GOOS != "windows" || a.isAndroid() || r.serviceBusy.Peek() {
-		return
+func (a *App) ensureRemoteHostService() error {
+	if a.ensureHostService != nil {
+		return a.ensureHostService()
 	}
-	r.serviceBusy.Set(true)
-	ctx := ui.Current()
-	go func() {
-		err := platform.SetRemoteServiceEnabled(enable)
-		ctx.Post(func() {
-			r.serviceBusy.Set(false)
-			if a.closed {
-				return
-			}
-			a.refreshRemoteServiceStatus(true)
-			if err != nil {
-				a.Toast.Set(err.Error())
-				return
-			}
-			if enable {
-				a.Toast.Set("高权限远程服务已启用")
-			} else {
-				a.Toast.Set("高权限远程服务已停用")
-			}
-			if r.resume.Peek() != nil && (r.worker != nil || r.status.Peek().State == "listening") {
-				a.resetRemote()
-				r.nextResume = time.Now().Add(time.Second)
-			}
-		})
-	}()
-}
-
-func (a *App) remoteServiceRow() {
-	r := a.remote
-	if runtime.GOOS != "windows" {
-		return
-	}
-	desc := func() string {
-		if r.serviceBusy.Get() {
-			return "正在应用高权限远程服务…"
-		}
-		installed, running := r.serviceInstalled.Get(), r.serviceRunning.Get()
-		switch {
-		case installed && running:
-			return "已启用 · 支持管理员窗口、UAC 与锁屏远程操作"
-		case installed:
-			return "已安装但未运行 · 开启后将重新启动"
-		default:
-			return "未安装 · 管理员窗口、UAC 与锁屏无法远程操作"
-		}
-	}
-	ui.Row().Style(s.Width(s.Fill), s.Padding(8, 0), s.Gap(10), s.Align(s.Center)).Children(func() {
-		ui.Dynamic(func() {
-			ic, color := iconShield, s.Palette.TextMuted
-			if r.serviceRunning.Get() {
-				ic, color = iconShieldCheck, s.Palette.Accent
-			}
-			ui.Icon(ic).Style(s.FontSize(15), s.TextColor(color))
-		})
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-			ui.Text("高权限远程服务").Style(s.FontSize(13))
-			ui.Text(desc).Style(metaStyle, s.TextColor(s.Palette.TextMuted))
-		})
-		ui.Switch(r.serviceRunning, "").Label("高权限远程服务").Disabled(func() bool { return r.serviceBusy.Get() }).OnChange(func() {
-			a.setRemoteService(r.serviceRunning.Peek())
-		})
-	})
+	return platform.EnsureRemoteServiceEnabled()
 }
 
 func (a *App) remoteSettings() {
@@ -388,7 +340,7 @@ func (a *App) remoteSettings() {
 			}
 			// 允许远程访问位于设置项第一位；访问密码合并为同一行的次要操作。
 			scope := r.resume.Get()
-			busy := r.editing.Get() || r.saving.Get() || len(r.views.Get()) > 0 && scope == nil
+			busy := r.editing.Get() || r.saving.Get() || r.serviceBusy.Get() || len(r.views.Get()) > 0 && scope == nil
 			locked := scope != nil || r.status.Get().State != ""
 			ui.Row().Style(s.Width(s.Fill), s.Padding(8, 0), s.Gap(10), s.Align(s.Center)).Children(func() {
 				ui.Icon(iconPower).Style(s.FontSize(15), s.TextColor(s.Palette.TextMuted))
@@ -418,10 +370,6 @@ func (a *App) remoteSettings() {
 		}
 		if runtime.GOOS == "linux" || runtime.GOOS == "windows" {
 			a.remoteOption("允许用系统密码解锁本机", r.unlock, &a.Store.Settings.RemoteUnlock, true, !r.unlockSupported)
-		}
-		if runtime.GOOS == "windows" {
-			divider()
-			ui.Dynamic(a.remoteServiceRow)
 		}
 		a.remoteOption("断开后锁定本机", r.lockAfter, &a.Store.Settings.RemoteLockAfter, false, !r.lockAfterSupported)
 		if runtime.GOOS == "linux" || runtime.GOOS == "windows" {
@@ -459,6 +407,9 @@ func (a *App) accessStatus() (label, tone, hint string) {
 	r := a.remote
 	if a.isAndroid() {
 		return "仅控制端", "neutral", "Android 当前可连接并控制其他设备，本机桌面共享功能暂未开放。"
+	}
+	if r.serviceBusy.Get() {
+		return "正在请求授权", "brand", "请在 UAC 对话框中允许管理员权限，以启用高权限远程服务。"
 	}
 	ev, scope := r.status.Get(), r.resume.Get()
 	switch {

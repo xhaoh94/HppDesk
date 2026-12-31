@@ -180,6 +180,9 @@ func newTestApp(t *testing.T) (*App, *ui.Tester) {
 	engine := core.NewEngine("")
 	a := New(store, engine, dir)
 	a.startupDone = true
+	// 测试环境不触发真实的高权限服务安装/UAC。
+	a.hostServiceRunning = func() bool { return true }
+	a.ensureHostService = func() error { return nil }
 	tt := ui.NewTester(a.View, 1120, 780)
 	return a, tt
 }

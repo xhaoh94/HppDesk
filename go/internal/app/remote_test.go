@@ -4,6 +4,7 @@ package app
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"math"
 	"net/netip"
@@ -201,7 +202,7 @@ func TestRemotePage(t *testing.T) {
 	if math.Abs(float64(allowBox.Center().Y-passwordBox.Center().Y)) > 1 || passwordBox.X <= allowBox.X {
 		t.Fatal("访问密码应与允许远程访问合并为一行并位于其后", allowBox, passwordBox)
 	}
-	if !tt.HasText("同步剪贴板") || tt.HasText("允许复制文字和文件") || tt.HasText("已设置") || tt.HasText("未设置") {
+	if !tt.HasText("同步剪贴板") || tt.HasText("允许复制文字和文件") || tt.HasText("已设置") || tt.HasText("未设置") || tt.HasText("高权限远程服务") {
 		t.Fatal(tt.Texts())
 	}
 	saveShot(t, tt, "remote-settings")
@@ -243,6 +244,65 @@ func TestRemotePage(t *testing.T) {
 	a.resetPeerSession()
 	if a.remote.status.Peek().State != "" || len(a.remote.availability.Peek()) != 0 {
 		t.Fatal("stale state")
+	}
+}
+
+func TestRemoteAccessDefaultsClosed(t *testing.T) {
+	if core.DefaultSettings().RemoteListen != nil {
+		t.Fatal("允许远程访问应默认关闭")
+	}
+	a, tt := newTestApp(t)
+	defer tt.Close()
+	tt.Frame()
+	if a.remote.resume.Peek() != nil {
+		t.Fatal("应用启动时不应自动开启允许远程访问")
+	}
+}
+
+func TestRemoteAccessEnableRequestsService(t *testing.T) {
+	a, tt := newTestApp(t)
+	defer tt.Close()
+	tt.Frame()
+	a.Tab.Set(remoteTab)
+	a.remote.deviceTab.Set(localAccess)
+	a.remote.passwordSet.Set(true)
+	a.hostServiceRunning = func() bool { return false }
+	calls := 0
+	a.ensureHostService = func() error {
+		calls++
+		return nil
+	}
+	tt.Frame()
+	if err := tt.Click("允许远程访问"); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 200 && a.remote.serviceBusy.Peek(); i++ {
+		time.Sleep(10 * time.Millisecond)
+		tt.Frame()
+	}
+	tt.Frame()
+	if calls != 1 || a.remote.resume.Peek() == nil || core.LoadStore(a.Store.Dir).Settings.RemoteListen == nil {
+		t.Fatalf("calls=%d resume=%v settings=%v", calls, a.remote.resume.Peek(), core.LoadStore(a.Store.Dir).Settings.RemoteListen)
+	}
+	a.disableRemote()
+	tt.Frame()
+	a.probeAfterFailedAuthorization(t, tt)
+}
+
+func (a *App) probeAfterFailedAuthorization(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	a.hostServiceRunning = func() bool { return false }
+	a.ensureHostService = func() error { return errors.New("需要管理员授权：用户取消") }
+	if err := tt.Click("允许远程访问"); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 200 && a.remote.serviceBusy.Peek(); i++ {
+		time.Sleep(10 * time.Millisecond)
+		tt.Frame()
+	}
+	tt.Frame()
+	if a.remote.resume.Peek() != nil || core.LoadStore(a.Store.Dir).Settings.RemoteListen != nil || !tt.HasText("需要管理员授权") {
+		t.Fatalf("resume=%v settings=%v texts=%v", a.remote.resume.Peek(), core.LoadStore(a.Store.Dir).Settings.RemoteListen, tt.Texts())
 	}
 }
 

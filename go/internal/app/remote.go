@@ -48,9 +48,7 @@ type remoteState struct {
 	wakeEdit                              *ui.Signal[*remoteWakeEditor]
 	qualityEdit                           *ui.Signal[*remoteQualityEditor]
 	lockAfterSupported, unlockSupported   bool
-	serviceInstalled, serviceRunning      *ui.Signal[bool]
 	serviceBusy                           *ui.Signal[bool]
-	serviceChecked                        time.Time
 	deviceKey                             string
 	availability                          *ui.Signal[map[string]string]
 	checking                              *ui.Signal[bool]
@@ -96,11 +94,11 @@ func newRemoteState(store *core.Store) *remoteState {
 		lockAfter:          ui.NewSignal(store.Settings.RemoteLockAfter && remote.LockAfterSupported()),
 		lockAfterSupported: remote.LockAfterSupported(),
 		unlockSupported:    remote.SystemUnlockSupported(),
-		serviceInstalled:   ui.NewSignal(false), serviceRunning: ui.NewSignal(false), serviceBusy: ui.NewSignal(false),
-		devices:   ui.NewSignalFunc(store.Settings.RemoteDevices, maps.Equal[map[string]remote.DevicePrefs, map[string]remote.DevicePrefs]),
-		platforms: ui.NewSignalFunc(map[string]string{}, maps.Equal[map[string]string, map[string]string]),
-		recent:    ui.NewSignalFunc(store.Settings.RemoteRecent, maps.Equal[map[string]int64, map[string]int64]),
-		deviceTab: ui.NewSignal(networkDevices), scroll: ui.NewScrollState(),
+		serviceBusy:        ui.NewSignal(false),
+		devices:            ui.NewSignalFunc(store.Settings.RemoteDevices, maps.Equal[map[string]remote.DevicePrefs, map[string]remote.DevicePrefs]),
+		platforms:          ui.NewSignalFunc(map[string]string{}, maps.Equal[map[string]string, map[string]string]),
+		recent:             ui.NewSignalFunc(store.Settings.RemoteRecent, maps.Equal[map[string]int64, map[string]int64]),
+		deviceTab:          ui.NewSignal(networkDevices), scroll: ui.NewScrollState(),
 		availability: ui.NewSignalFunc(map[string]string{}, maps.Equal[map[string]string, map[string]string])}
 }
 
@@ -277,7 +275,6 @@ func (a *App) remoteTick() {
 	if r == nil || !remote.Available {
 		return
 	}
-	a.refreshRemoteServiceStatus(false)
 	if a.isAndroid() {
 		if v := r.phone.Peek(); v != nil && !a.phoneNetworkCurrent(v) {
 			a.resetRemote()
