@@ -234,13 +234,13 @@ JNI 对 EasyTier v2.6.x 会在构建时把 `easytier-ffi` 静态合并进 JNI，
 
 ```bash
 gh workflow run build-all.yml --ref main \
-  -f signed=true -f release=true -f draft=false -f version=0.3.1
+  -f signed=true -f release=true -f draft=false -f version=0.3.0
 ```
 
 - 版本号读取自 `go/mygo.json`，输入的 `version` 用于校验一致
 - Windows：`hppet-setup-<版本>-amd64.exe` 及其 `.sig`
 - Linux：完整版 `hppet-linux-x86_64.AppImage`、系统依赖版 `hppet-linux-x86_64-lite.AppImage` 与 `hppet-<版本>-linux-amd64.tar.gz`（均含 `.sig`），另附 `install.sh`、`PKGBUILD` 与图标。Linux 包同时包含 `hppet-remote` 远程组件；完整版 AppImage 内置 `libx264.so` 与独立目录的最小 `ffmpeg`，lite 版与 tar.gz 不内置编解码依赖，使用系统的 `x264` 和 `ffmpeg`
-- Android：`hppet-android-arm64-release.apk`、`hppet-android-x86_64-release.apk`
+- Android：`HppDesk-android-arm64-release.apk`、`HppDesk-android-x86_64-release.apk`
 - 各平台 job 先创建草稿 Release；`summary` job 生成 `latest.json`（含 `windows-x86_64`、`linux-x86_64`、`linux-x86_64-lite` 与 `linux-x86_64-tar`）与 `SHA256SUMS.txt`，在 `draft=false` 时正式发布并同步 `updates/latest.json`
 
 需要在 GitHub Secrets 中配置 `ANDROID_KEYSTORE_BASE64`、`ANDROID_STORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`、`TAURI_SIGNING_PRIVATE_KEY`、`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。`draft=true` 时只创建草稿，确认后手动 `gh release edit app-v<版本> --draft=false --latest` 并同步 `updates/latest.json`。
@@ -285,7 +285,7 @@ Linux 的三种安装包各自使用独立更新通道，避免互相覆盖：
 ### Android
 
 - 更新包来自 GitHub Release 中最新的 `app-v*` 正式版本
-- 优先使用与设备 ABI 匹配的 `hppet-android-<abi>-release.apk`（如 `hppet-android-arm64-release.apk`、`hppet-android-x86_64-release.apk`）；没有时依次回退到 `hppet-android-universal-release.apk`、`hppet-android-universal.apk`、`Hppet-Android.apk`、`hppet-android-release.apk`
+- 优先使用与设备 ABI 匹配的 `HppDesk-android-<abi>-release.apk`（如 `HppDesk-android-arm64-release.apk`、`HppDesk-android-x86_64-release.apk`）；没有时依次回退到 `HppDesk-android-universal-release.apk`、`HppDesk-android-universal.apk`、`HppDesk-Android.apk`、`HppDesk-android-release.apk`，并继续兼容旧版 `hppet-android-*` 命名
 - 下载交给系统下载管理器在后台完成，应用内同步显示下载进度；完成后校验 Release 资产公布的 SHA-256，并复制到应用私有目录 `files/updates`
 - 点击「安装更新」打开系统安装器，首次需要允许 HppDesk 安装未知应用；安装包保留在私有目录，不会被系统下载器或外部存储清理删掉
 - 发布新版本时必须同步更新 `go/mygo.json` 的 `version` 与 `android.versionCode`；为兼容 0.2.x 的旧 `versionCode`，使用 `major×1000000 + minor×10000 + patch×100`（例如 0.3.0 为 `30000`），否则 Android 会按降级拒绝覆盖安装
