@@ -19,7 +19,7 @@ pwsh -NoProfile -File build/windows/test-installer.ps1
 
 - 构建所需的 Mbed TLS 3.6.4 首次运行时从上游下载并校验 SHA-256，可预存到 target/remote/cache/mbedtls-3.6.4.tar.bz2。产物位于 go/dist/windows-amd64。便携使用时须一起复制 hppdesk.exe、hppet-remote.exe、hppet-media.dll 和 hppet-unlock.dll。
 - 安装带 libx264 的 FFmpeg 后，脚本还会生成 640×360 测试图，验证视频经过 TailRTC 发送和接收后可以解码，测试硬件可用时的共享纹理及软件回退。无需采集实际桌面或注入键鼠。-TestWorker 额外验证普通用户进程启动、命名管道与退出顺序。
-- 安装或更新时，安装器会以管理员权限执行 `--install-windows-unlock`，同时安装 `hppet-unlock.dll`、受保护的内核助手和 `HppDeskRemote` 高权限远程服务；也可单独执行 `hppdesk.exe --install-remote-service` / `--remove-remote-service`。在 Windows 远程设置中开启「允许远程访问」时，会弹出 UAC 安装或更新并启动高权限远程服务。
+- 安装或更新时，安装器会以管理员权限执行 `--install-windows-unlock`，同时安装 `hppet-unlock.dll`、受保护的内核助手和 `HppDeskRemote` 高权限远程服务；也可单独执行 `hppdesk.exe --install-remote-service` / `--remove-remote-service`。在 Windows 远程设置中首次开启「允许远程访问」（或高权限远程服务未运行时），会弹出 UAC 安装并启动高权限远程服务；之后重复开关远程访问不会再次弹出 UAC。
 - 运行脚本前设置 `$env:HPPET_TEST_CODECS = "1"`，可额外测试 4K H.264、H.265 与 AV1 的编码、SDP 协商、SRTP 传输、解码和像素校验。需要下文所列 FFmpeg 编解码器。
 - 双机验收时分别测试同一 EasyTier 网络和关闭组网的同一局域网。在两台设备上互换角色，检查密码错误、连续失败限流、仅观看、允许控制、焦点丢失释放按键、切换分辨率和帧率、断网、重连、锁屏、主动断开、重启后恢复以及关闭后保持停用。
 

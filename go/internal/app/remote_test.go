@@ -286,11 +286,6 @@ func TestRemoteAccessEnableRequestsService(t *testing.T) {
 	}
 	a.disableRemote()
 	tt.Frame()
-	a.probeAfterFailedAuthorization(t, tt)
-}
-
-func (a *App) probeAfterFailedAuthorization(t *testing.T, tt *ui.Tester) {
-	t.Helper()
 	a.hostServiceRunning = func() bool { return false }
 	a.ensureHostService = func() error { return errors.New("需要管理员授权：用户取消") }
 	if err := tt.Click("允许远程访问"); err != nil {
@@ -303,6 +298,18 @@ func (a *App) probeAfterFailedAuthorization(t *testing.T, tt *ui.Tester) {
 	tt.Frame()
 	if a.remote.resume.Peek() != nil || core.LoadStore(a.Store.Dir).Settings.RemoteListen != nil || !tt.HasText("需要管理员授权") {
 		t.Fatalf("resume=%v settings=%v texts=%v", a.remote.resume.Peek(), core.LoadStore(a.Store.Dir).Settings.RemoteListen, tt.Texts())
+	}
+	// 服务已安装并运行时，关闭远程访问后再次开启不应再次请求 UAC。
+	a.hostServiceRunning = func() bool { return true }
+	calls = 0
+	a.ensureHostService = func() error { calls++; return errors.New("不应再次请求管理员权限") }
+	tt.Frame()
+	if err := tt.Click("允许远程访问"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if calls != 0 || a.remote.resume.Peek() == nil || core.LoadStore(a.Store.Dir).Settings.RemoteListen == nil {
+		t.Fatalf("calls=%d resume=%v settings=%v", calls, a.remote.resume.Peek(), core.LoadStore(a.Store.Dir).Settings.RemoteListen)
 	}
 }
 

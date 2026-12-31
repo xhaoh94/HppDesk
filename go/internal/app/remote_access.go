@@ -313,9 +313,10 @@ func (a *App) remoteHostPrivileged() bool {
 }
 
 func (a *App) remoteHostServiceReady() bool {
-	// 生产环境每次开启远程访问都通过 UAC 确保高权限服务已安装、最新且正在运行。
-	// 测试可注入 hostServiceRunning 跳过真实提权。
-	return a.hostServiceRunning != nil && a.hostServiceRunning()
+	if a.hostServiceRunning != nil {
+		return a.hostServiceRunning()
+	}
+	return platform.RemoteServiceAvailable()
 }
 
 func (a *App) ensureRemoteHostService() error {
