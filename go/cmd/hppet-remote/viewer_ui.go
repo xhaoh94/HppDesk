@@ -350,6 +350,15 @@ func (v *viewer) toolbar() {
 					})
 				}
 				ui.Show(v.clipEnabled.Get, func() { menuButton("clip", "剪贴板", clipGlyph) })
+				ui.Show(v.sasEnabled.Get, func() {
+					ui.ButtonBase().Label("发送 Ctrl+Alt+Del").Style(viewerAction, s.Padding(0, 10)).
+						Tooltip("发送 Ctrl+Alt+Del 到被控端安全桌面").OnClick(func() {
+						select {
+						case v.sas <- struct{}{}:
+						default:
+						}
+					}).Children(func() { ui.Text("Ctrl+Alt+Del") })
+				})
 				ui.Dynamic(func() {
 					label := "原尺寸"
 					if v.natural.Get() {

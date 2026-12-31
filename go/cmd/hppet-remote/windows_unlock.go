@@ -162,6 +162,9 @@ func findWindowsLogonUI(session uint32) uint32 {
 }
 
 func windowsSAMAccount() (string, error) {
+	if windowsSystemWorker() {
+		return activeSessionUserSAMAccount()
+	}
 	size := uint32(256)
 	for {
 		buffer := make([]uint16, size)
@@ -175,6 +178,13 @@ func windowsSAMAccount() (string, error) {
 }
 
 func windowsCurrentUserSID() (string, error) {
+	if windowsSystemWorker() {
+		sid, err := activeSessionUserSID()
+		if err != nil {
+			return "", err
+		}
+		return sid.String(), nil
+	}
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil || user.User.Sid == nil {
 		return "", err

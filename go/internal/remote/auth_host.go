@@ -67,6 +67,28 @@ func LoadPassword(sealed []byte) (*PasswordRecord, error) {
 		return nil, errors.New("无法读取本机访问密码，请重新设置")
 	}
 	defer clear(data)
+	return ParsePasswordRecord(data)
+}
+
+// ExportPasswordRecord decrypts the current user's sealed registration for an
+// interactive SYSTEM worker. The service pipe is restricted to the same
+// interactive user and token-validated by the service.
+func ExportPasswordRecord(sealed []byte) ([]byte, error) {
+	r, err := LoadPassword(sealed)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(r.Keys)
+	defer clear(r.Record)
+	data, err := json.Marshal(r)
+	if err != nil {
+		return nil, errors.New("访问凭据无效，请重新设置")
+	}
+	return data, nil
+}
+
+// ParsePasswordRecord validates a serialized OPAQUE host registration.
+func ParsePasswordRecord(data []byte) (*PasswordRecord, error) {
 	var r PasswordRecord
 	if json.Unmarshal(data, &r) != nil || len(r.ID) != 32 || len(r.Keys) == 0 || len(r.Record) == 0 {
 		return nil, errors.New("访问凭据无效，请重新设置")

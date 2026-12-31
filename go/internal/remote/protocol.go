@@ -128,6 +128,9 @@ type ListenScope struct {
 type Command struct {
 	Op                                    string
 	Credential                            []byte
+	// CredentialRecord 是仅供 SYSTEM worker 使用的本机解密后 OPAQUE 注册记录；
+	// 普通用户 worker 仍使用当前用户 DPAPI 封装的 Credential。
+	CredentialRecord                      []byte
 	LAN                                   LAN
 	Local                                 string
 	Peers                                 []Peer
@@ -141,7 +144,9 @@ type Command struct {
 	// 传输期间静音被控端本地播放，会话结束后恢复。
 	Audio, AudioMute bool
 	// Files 允许被控端接受文件传输会话，与控制会话相互独立。
-	Files            bool
+	Files bool
+	// Privileged 表示 Windows 被控端通过高权限服务启动交互式 SYSTEM worker。
+	Privileged       bool
 	DeviceKey, Route string
 	DevicePassword   string
 	Clip             *LocalClip
@@ -275,6 +280,9 @@ type Message struct {
 	Quality  Quality `json:"quality,omitzero"`
 	Control  bool    `json:"control,omitempty"`
 	Platform string  `json:"platform,omitempty"`
+	// Privileged 表示 Windows 被控端由高权限服务启动，可操作管理员窗口、
+	// UAC 和锁屏界面，并支持发送 Ctrl+Alt+Del。
+	Privileged bool `json:"privileged,omitempty"`
 	// ShowCursor 为 false 时宿主不把系统指针嵌入视频，由控制端本地绘制指针，
 	// 消除视频帧队列造成的光标延迟（缺省 true 以兼容桌面查看端）。
 	ShowCursor *bool `json:"showCursor,omitempty"`

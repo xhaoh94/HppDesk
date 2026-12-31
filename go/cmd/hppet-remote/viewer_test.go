@@ -261,6 +261,19 @@ func TestViewer(t *testing.T) {
 	if !v.tools.Peek() || v.toolbarPos.Peek() != beforeToolbar {
 		t.Fatal("展开顶部工具栏不应改写用户自定义位置")
 	}
+	v.sasEnabled.Set(true)
+	tt.Frame()
+	if !tt.HasText("Ctrl+Alt+Del") {
+		t.Fatalf("高权限被控端应显示 Ctrl+Alt+Del 按钮: %v", tt.Texts())
+	}
+	if err := tt.Click("Ctrl+Alt+Del"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-v.sas:
+	default:
+		t.Fatal("点击 Ctrl+Alt+Del 未触发发送")
+	}
 	v.key(ui.KeyEvent{Code: ui.CodeKeyA}, true)
 	if len(v.input) != 0 {
 		t.Fatal("input in watch-only mode")

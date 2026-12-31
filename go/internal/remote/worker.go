@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os/exec"
 	"sync"
 	"time"
@@ -39,6 +40,61 @@ func (w *Worker) Close() {
 	w.closeOnce.Do(func() { close(w.stop) })
 }
 
+// startStream runs the worker JSON protocol over an existing duplex stream
+// such as the named pipe to the Windows high-privilege service.
+func startStream(stream io.ReadWriteCloser, first Command, notify func(Event)) (*Worker, error) {
+	var closeOnce sync.Once
+	closeStream := func() {
+		closeOnce.Do(func() { _ = stream.Close() })
+	}
+	w := &Worker{commands: make(chan Command, 8), done: make(chan struct{}), stop: make(chan struct{})}
+	enc := json.NewEncoder(stream)
+	if err := enc.Encode(first); err != nil {
+		closeStream()
+		return nil, err
+	}
+	go func() {
+		defer closeStream()
+		for {
+			select {
+			case <-w.done:
+				return
+			case <-w.stop:
+				return
+			case c := <-w.commands:
+				if enc.Encode(c) != nil {
+					return
+				}
+			}
+		}
+	}()
+	drained := make(chan struct{})
+	go func() {
+		defer close(drained)
+		scan := bufio.NewScanner(stream)
+		scan.Buffer(nil, 1024*1024)
+		for scan.Scan() {
+			var ev Event
+			if json.Unmarshal(scan.Bytes(), &ev) != nil {
+				return
+			}
+			notify(ev)
+		}
+	}()
+	go func() {
+		select {
+		case <-drained:
+		case <-w.stop:
+			closeStream()
+			<-drained
+		}
+		close(w.done)
+		closeStream()
+		notify(Event{State: "exit"})
+	}()
+	return w, nil
+}
+
 func startPiped(cmd *exec.Cmd, first Command, notify func(Event)) (*Worker, error) {
 	read, send, err := pipe()
 	if err != nil {
@@ -58,10 +114,15 @@ func startPiped(cmd *exec.Cmd, first Command, notify func(Event)) (*Worker, erro
 		return nil, fmt.Errorf("启动远程组件失败 (%w)", err)
 	}
 	w := &Worker{commands: make(chan Command, 8), done: make(chan struct{}), stop: make(chan struct{})}
-	w.Send(first)
+	enc := json.NewEncoder(send)
+	if err = enc.Encode(first); err != nil {
+		receive.Close()
+		send.Close()
+		_ = cmd.Process.Kill()
+		return nil, fmt.Errorf("向远程组件发送命令失败 (%w)", err)
+	}
 	go func() {
 		defer send.Close()
-		enc := json.NewEncoder(send)
 		for {
 			select {
 			case <-w.done:

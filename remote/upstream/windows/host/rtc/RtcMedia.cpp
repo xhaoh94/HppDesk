@@ -82,9 +82,24 @@ VideoPipeline::VideoPipeline(Display display,
         };
 
         auto runCaptureSession = [&](HDESK& assignedDesk, bool refreshOnStart) -> ThreadExit {
-            // hppet ends sharing on a desktop switch, including UAC and lock.
-            const auto sync = checkThreadInputDesktop();
-            if (!sync.attachedToInput || sync.isSecure) return ThreadExit::Fatal;
+            // 跟随活动输入桌面：普通权限 worker 无法访问 Winlogon，
+            // SYSTEM worker 则可在 UAC 和锁屏界面继续采集。
+            DesktopSyncState sync = syncThreadInputDesktopDetailed(&assignedDesk);
+            for (int attempt = 0;
+                 attempt < 3 && !sync.attachedToInput &&
+                 shouldRetryFreshThreadDesktopAttach(sync.lastError) && !stop.stop_requested();
+                 ++attempt) {
+                waitForStop(25);
+                if (stop.stop_requested()) break;
+                sync = syncThreadInputDesktopDetailed(&assignedDesk);
+            }
+            if (stop.stop_requested()) return ThreadExit::Stop;
+            if (!sync.attachedToInput && sync.lastError == ERROR_BUSY) {
+                std::lock_guard lock(stats->mutex);
+                stats->error = formatHr(HRESULT_FROM_WIN32(ERROR_BUSY), "Switch to secure desktop");
+                return ThreadExit::AttachBusy;
+            }
+            if (!sync.attachedToInput) return ThreadExit::Fatal;
 
             SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED);
             SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
@@ -303,8 +318,6 @@ VideoPipeline::VideoPipeline(Display display,
                                 waitMs = static_cast<unsigned>(std::clamp<long long>(stillRemMs, 1, capMs));
                             }
                         }
-                        const auto active = checkThreadInputDesktop();
-                        if (!active.attachedToInput || active.isSecure) return ThreadExit::Fatal;
                         auto res = desktop->captureFrame(waitMs, stats->showCursor.load(std::memory_order_relaxed), &iterErr);
                         const auto now = std::chrono::steady_clock::now();
                         if (bridgeRecovery.probedPid != 0 && desktop->isSoftwareCapture()) {

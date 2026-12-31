@@ -41,11 +41,17 @@ func HandleWindowsUnlockMaintenance(arg string) bool {
 		if err := installCoreHelper(); err != nil {
 			errs = append(errs, err)
 		}
+		if err := installRemoteService(); err != nil {
+			errs = append(errs, err)
+		}
 		if err := repairAutoStartTask(); err != nil {
 			errs = append(errs, err)
 		}
 	} else {
 		if err := removeWindowsUnlock(); err != nil {
+			errs = append(errs, err)
+		}
+		if err := removeRemoteService(); err != nil {
 			errs = append(errs, err)
 		}
 		if err := removeCoreHelper(); err != nil {

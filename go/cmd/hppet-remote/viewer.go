@@ -66,6 +66,8 @@ type viewer struct {
 	clip                  chan viewerClip
 	clipStatus            *ui.Signal[string]
 	clipBusy, clipEnabled *ui.Signal[bool]
+	sasEnabled            *ui.Signal[bool]
+	sas                   chan struct{}
 	clipAt                time.Time
 	pasteKey              bool
 	change                chan remote.Quality
@@ -79,6 +81,7 @@ func newViewer(c remote.Command) *viewer {
 		virtualResize: ui.NewSignal(uint32(0)), newVirtualMode: ui.NewSignal("1920x1080"),
 		bmp: ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 1, 1))), texture: native.NewTexture(),
 		menu: ui.NewSignal(""), clipStatus: ui.NewSignal(""), clipBusy: ui.NewSignal(false), clipEnabled: ui.NewSignal(false),
+		sasEnabled: ui.NewSignal(false), sas: make(chan struct{}, 1),
 		shared:    map[uintptr]*native.SharedTexture{},
 		connected: ui.NewSignal(false), enabled: ui.NewSignal(false), gpu: ui.NewSignal(false), natural: ui.NewSignal(false), fullscreen: ui.NewSignal(false),
 		tools: ui.NewSignal(false), retry: ui.NewSignal(true),
@@ -177,6 +180,7 @@ func (v *viewer) connect(ctx context.Context) {
 			v.openScreens.Set(nil)
 			v.screenPending.Set(false)
 			v.clipEnabled.Set(false)
+			v.sasEnabled.Set(false)
 			v.menu.Set("")
 			v.clipBusy.Set(false)
 			v.clipStatus.Set("")
@@ -280,6 +284,7 @@ func (v *viewer) session(ctx context.Context, login loginRequest) error {
 			v.displays.Set(answer.Displays)
 		}
 		v.clipEnabled.Set(answer.Clipboard && answer.Control)
+		v.sasEnabled.Set(answer.Privileged && answer.Control)
 		v.activeCodec = q.Codec
 		v.enabled.Set(answer.Control)
 		v.quality.Set(q)
@@ -362,6 +367,14 @@ func (v *viewer) session(ctx context.Context, login loginRequest) error {
 			if msg.Type == "codec-error" {
 				return fmt.Errorf("被控端 %s 编码失败，请检查 FFmpeg 或更换编码", q.Codec)
 			}
+			if msg.Type == "sas-ok" || msg.Type == "sas-failed" {
+				text := "已发送 Ctrl+Alt+Del"
+				if msg.Type == "sas-failed" {
+					text = "发送 Ctrl+Alt+Del 失败"
+				}
+				v.win.Update(func() { v.setClipStatus(text) })
+				continue
+			}
 			if !answer.Clipboard || !answer.Control {
 				return errors.New("剪贴板未授权")
 			}
@@ -395,6 +408,12 @@ func (v *viewer) session(ctx context.Context, login loginRequest) error {
 		case <-heartbeat.C:
 			if err = put(conn, remote.Message{Type: "ping"}); err != nil {
 				return errors.New("远程连接已断开")
+			}
+		case <-v.sas:
+			if answer.Privileged && answer.Control {
+				if err = put(conn, remote.Message{Type: "sas"}); err != nil {
+					return err
+				}
 			}
 		case q := <-v.change:
 			q.Codec = current.Codec

@@ -30,6 +30,7 @@ type downloadState struct {
 
 type fileServer struct {
 	conn     *Conn
+	home     string
 	seq      uint32
 	download *downloadState
 }
@@ -54,7 +55,14 @@ func (s *fileServer) dropDownload() {
 // Serve handles one authenticated file-transfer session until the peer closes
 // the connection or ctx is canceled.
 func Serve(ctx context.Context, r *bufio.Reader, w io.Writer) error {
-	s := &fileServer{conn: NewConn(r, w)}
+	return ServeWithHome(ctx, r, w, "")
+}
+
+// ServeWithHome handles one file-transfer session using home for empty-path
+// browsing. It is used when the service worker runs as SYSTEM and impersonates
+// the active interactive user.
+func ServeWithHome(ctx context.Context, r *bufio.Reader, w io.Writer, home string) error {
+	s := &fileServer{conn: NewConn(r, w), home: home}
 	defer s.dropDownload()
 	for {
 		if err := ctx.Err(); err != nil {
@@ -76,7 +84,7 @@ func Serve(ctx context.Context, r *bufio.Reader, w io.Writer) error {
 func (s *fileServer) handle(ctx context.Context, req Request) error {
 	switch req.Op {
 	case "list":
-		br, err := Browse(req.Path)
+		br, err := BrowseWithHome(req.Path, s.home)
 		if err != nil {
 			return s.conn.WriteResponse(Response{Op: "list", Error: err.Error()})
 		}

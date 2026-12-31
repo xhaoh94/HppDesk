@@ -22,7 +22,7 @@ var trayIcon []byte
 
 func main() {
 	if runtime.GOOS == "windows" && len(os.Args) == 2 {
-		if platform.HandleAutoStartMaintenance(os.Args[1]) || platform.HandleWindowsUnlockMaintenance(os.Args[1]) || platform.HandleCoreHelperMaintenance(os.Args[1]) {
+		if platform.HandleAutoStartMaintenance(os.Args[1]) || platform.HandleWindowsUnlockMaintenance(os.Args[1]) || platform.HandleRemoteServiceMaintenance(os.Args[1]) || platform.HandleCoreHelperMaintenance(os.Args[1]) {
 			return
 		}
 		if os.Args[1] == "--core-helper" {

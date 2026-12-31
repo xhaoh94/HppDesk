@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os/exec"
 	"syscall"
 	"time"
@@ -28,4 +29,12 @@ func (m *media) pump() error { return m.pumpExtra("nv12") }
 
 func requestClipboard(_ context.Context, ev remote.Event, _ chan<- remote.Command) { notify(ev) }
 
-func checkWorker() error { return remote.CheckWorkerToken(windows.GetCurrentProcessToken()) }
+func checkWorker(first remote.Command) error {
+	if windowsSystemWorker() {
+		if first.Op == "host" && first.Privileged {
+			return nil
+		}
+		return errors.New("高权限远程组件只允许启动被控端会话")
+	}
+	return remote.CheckWorkerToken(windows.GetCurrentProcessToken())
+}

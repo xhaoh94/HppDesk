@@ -92,7 +92,7 @@ func mustWD(t *testing.T) string {
         $s = $s.Replace('Software\Microsoft\Windows\CurrentVersion',$reg).Replace('$LOCALAPPDATA',"$base\local").Replace('$SMPROGRAMS',"$base\start").Replace('$DESKTOP',"$base\desktop")
         $s = $s.Replace('HKLM "Software\Classes\CLSID\${HP_UNLOCK_CLSID}\InprocServer32"', "HKCU `"$reg\UnlockProbe`"")
         # 仅允许读取 64 位解锁组件注册项；其余路径必须全部隔离到临时目录。
-        $isolated = $s -replace 'ReadRegStr \$R8 HKLM[^\r\n]*', ''
+        $isolated = $s -replace 'ReadRegStr \$R[89] HKLM[^\r\n]*', ''
         if ($isolated -match 'Software\\Microsoft|HKLM|\$(APPDATA|LOCALAPPDATA|SMPROGRAMS|DESKTOP)|build\\windows\\installer.nsh' -or !$isolated.Contains($reg)) {
             throw "安装器未完成隔离 $file"
         }

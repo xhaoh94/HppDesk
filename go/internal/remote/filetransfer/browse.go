@@ -33,11 +33,18 @@ func HomeDir() (string, error) {
 }
 
 // Locations returns existing quick-access locations for the current platform.
-func Locations() []Location {
-	home, err := HomeDir()
-	if err != nil {
-		return nil
+func Locations() []Location { return LocationsWithHome("") }
+
+// LocationsWithHome returns quick-access locations using home when provided.
+func LocationsWithHome(home string) []Location {
+	if strings.TrimSpace(home) == "" {
+		var err error
+		home, err = HomeDir()
+		if err != nil {
+			return nil
+		}
 	}
+	home = filepath.Clean(home)
 	var out []Location
 	seen := map[string]bool{}
 	add := func(name, path string) {
@@ -72,14 +79,20 @@ func Locations() []Location {
 }
 
 // Browse lists a directory. An empty path starts at the user's home directory.
-func Browse(path string) (BrowseResult, error) {
-	res := BrowseResult{Platform: runtime.GOOS, Locations: Locations()}
+func Browse(path string) (BrowseResult, error) { return BrowseWithHome(path, "") }
+
+// BrowseWithHome lists a directory, using home when path is empty.
+func BrowseWithHome(path, home string) (BrowseResult, error) {
+	res := BrowseResult{Platform: runtime.GOOS, Locations: LocationsWithHome(home)}
 	if strings.TrimSpace(path) == "" {
-		home, err := HomeDir()
-		if err != nil {
-			return res, err
+		if strings.TrimSpace(home) == "" {
+			var err error
+			home, err = HomeDir()
+			if err != nil {
+				return res, err
+			}
 		}
-		path = home
+		path = filepath.Clean(home)
 	}
 	if !filepath.IsAbs(path) {
 		return res, errors.New("目录路径必须是绝对路径")

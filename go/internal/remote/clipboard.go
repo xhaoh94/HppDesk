@@ -121,7 +121,7 @@ func sendBytes(r io.Reader, size int64, emit func(ClipBlock) error) error {
 
 // 剪贴板可能在连接结束后才被粘贴。过期的完整中转文件在下一次收件时清理。
 func newClipDir() (string, error) {
-	base, err := os.UserCacheDir()
+	base, err := clipCacheDir()
 	if err != nil {
 		return "", err
 	}

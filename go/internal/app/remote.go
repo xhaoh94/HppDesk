@@ -48,6 +48,9 @@ type remoteState struct {
 	wakeEdit                              *ui.Signal[*remoteWakeEditor]
 	qualityEdit                           *ui.Signal[*remoteQualityEditor]
 	lockAfterSupported, unlockSupported   bool
+	serviceInstalled, serviceRunning      *ui.Signal[bool]
+	serviceBusy                           *ui.Signal[bool]
+	serviceChecked                        time.Time
 	deviceKey                             string
 	availability                          *ui.Signal[map[string]string]
 	checking                              *ui.Signal[bool]
@@ -93,10 +96,11 @@ func newRemoteState(store *core.Store) *remoteState {
 		lockAfter:          ui.NewSignal(store.Settings.RemoteLockAfter && remote.LockAfterSupported()),
 		lockAfterSupported: remote.LockAfterSupported(),
 		unlockSupported:    remote.SystemUnlockSupported(),
-		devices:            ui.NewSignalFunc(store.Settings.RemoteDevices, maps.Equal[map[string]remote.DevicePrefs, map[string]remote.DevicePrefs]),
-		platforms:          ui.NewSignalFunc(map[string]string{}, maps.Equal[map[string]string, map[string]string]),
-		recent:             ui.NewSignalFunc(store.Settings.RemoteRecent, maps.Equal[map[string]int64, map[string]int64]),
-		deviceTab:          ui.NewSignal(networkDevices), scroll: ui.NewScrollState(),
+		serviceInstalled:   ui.NewSignal(false), serviceRunning: ui.NewSignal(false), serviceBusy: ui.NewSignal(false),
+		devices:   ui.NewSignalFunc(store.Settings.RemoteDevices, maps.Equal[map[string]remote.DevicePrefs, map[string]remote.DevicePrefs]),
+		platforms: ui.NewSignalFunc(map[string]string{}, maps.Equal[map[string]string, map[string]string]),
+		recent:    ui.NewSignalFunc(store.Settings.RemoteRecent, maps.Equal[map[string]int64, map[string]int64]),
+		deviceTab: ui.NewSignal(networkDevices), scroll: ui.NewScrollState(),
 		availability: ui.NewSignalFunc(map[string]string{}, maps.Equal[map[string]string, map[string]string])}
 }
 
@@ -273,6 +277,7 @@ func (a *App) remoteTick() {
 	if r == nil || !remote.Available {
 		return
 	}
+	a.refreshRemoteServiceStatus(false)
 	if a.isAndroid() {
 		if v := r.phone.Peek(); v != nil && !a.phoneNetworkCurrent(v) {
 			a.resetRemote()
@@ -637,12 +642,27 @@ func (a *App) launchRemote(target remote.Peer, local string, list []remote.Peer,
 	if win == nil || r.worker != nil || len(r.views.Peek()) != 0 || scope == nil || !r.passwordSet.Peek() {
 		return
 	}
-	cmd := remote.Command{Op: "host", LAN: lan, Local: local, Peers: list, Quality: r.quality.Peek(), Credential: a.Store.Settings.RemoteCredential,
-		Control: scope.Control, Clipboard: scope.Control && r.clipboard.Peek(), Privacy: r.privacy.Peek(), Unlock: scope.Control && r.unlock.Peek(),
-		LockAfter: r.lockAfter.Peek() && r.lockAfterSupported, KeepAwake: r.keepAwake.Peek() && remote.KeepAwakeSupported(),
-		Audio: r.audio.Peek() && remote.AudioHostSupported(), AudioMute: r.audioMute.Peek(), Files: r.files.Peek()}
 	var worker *remote.Worker
 	var err error
+	privileged := a.remoteHostPrivileged()
+	credential := a.Store.Settings.RemoteCredential
+	var credentialRecord []byte
+	if privileged {
+		credentialRecord, err = remote.ExportPasswordRecord(credential)
+		if err != nil {
+			r.status.Set(remote.Event{State: "error", Detail: err.Error()})
+			a.Toast.Set(err.Error())
+			return
+		}
+		defer clear(credentialRecord)
+		credential = nil
+	}
+	cmd := remote.Command{Op: "host", LAN: lan, Local: local, Peers: list, Quality: r.quality.Peek(), Credential: credential,
+		CredentialRecord: credentialRecord,
+		Control:          scope.Control, Clipboard: scope.Control && r.clipboard.Peek(), Privacy: r.privacy.Peek(), Unlock: scope.Control && r.unlock.Peek(),
+		LockAfter: r.lockAfter.Peek() && r.lockAfterSupported, KeepAwake: r.keepAwake.Peek() && remote.KeepAwakeSupported(),
+		Audio: r.audio.Peek() && remote.AudioHostSupported(), AudioMute: r.audioMute.Peek(), Files: r.files.Peek(),
+		Privileged: privileged}
 	worker, err = remote.Start(cmd, func(ev remote.Event) {
 		win.Update(func() {
 			if r.worker == worker {

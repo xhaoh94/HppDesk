@@ -13,6 +13,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"hppet/internal/remotesvc"
 )
 
 // Open both ends before starting the child. Only the inherited stdin and stdout
@@ -48,6 +50,14 @@ func pipe() (*os.File, *os.File, error) {
 }
 
 func Start(first Command, notify func(Event)) (*Worker, error) {
+	var fallbackReason string
+	if first.Op == "host" && first.Privileged {
+		stream, err := remotesvc.DialHost()
+		if err == nil {
+			return startStream(stream, first, notify)
+		}
+		fallbackReason = err.Error()
+	}
 	path, err := os.Executable()
 	if err != nil {
 		return nil, err
@@ -70,5 +80,12 @@ func Start(first Command, notify func(Event)) (*Worker, error) {
 		}
 		cmd.SysProcAttr.Token = syscall.Token(t)
 	}
-	return startPiped(cmd, first, notify)
+	w, err := startPiped(cmd, first, notify)
+	if err != nil {
+		return nil, err
+	}
+	if fallbackReason != "" {
+		go notify(Event{State: "warning", Detail: "高权限远程服务不可用，已以普通权限启动，管理员窗口、UAC 和锁屏界面无法远程操作：" + fallbackReason})
+	}
+	return w, nil
 }

@@ -23,11 +23,10 @@ func notify(ev remote.Event) {
 }
 
 func main() {
-	if len(os.Args) != 2 || os.Args[1] != "--worker" {
+	if maybeRunService() {
 		return
 	}
-	if err := checkWorker(); err != nil {
-		notify(remote.Event{State: "error", Detail: err.Error()})
+	if len(os.Args) != 2 || os.Args[1] != "--worker" {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -53,6 +52,12 @@ func main() {
 	select {
 	case first = <-cmds:
 	case <-ctx.Done():
+		return
+	}
+	// 先读取首条命令再校验令牌：Windows 的 SYSTEM worker 只允许由高权限
+	// 服务以 host + Privileged 命令启动，普通通道仍严格限制为中等权限用户。
+	if err := checkWorker(first); err != nil {
+		notify(remote.Event{State: "error", Detail: err.Error()})
 		return
 	}
 	if first.Op != "files" {

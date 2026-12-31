@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"hppet/internal/remote"
-	"hppet/internal/remote/filetransfer"
 )
 
 // hostLANIPs 返回本机可被局域网访问的私有 IPv4，主网卡优先。
@@ -253,7 +252,7 @@ func (h *host) accept(ctx context.Context, ln net.Listener, cfg *tls.Config, in 
 					return
 				}
 				c.SetDeadline(time.Time{})
-				_ = filetransfer.Serve(ctx, reader.Reader, c)
+				_ = serveHostFiles(ctx, reader.Reader, c)
 				return
 			}
 			// 已认证的连接可请求一次网络唤醒包，由本机在同一网段的接口上发出，
@@ -370,7 +369,14 @@ func serve(ctx context.Context, c remote.Command, cmds <-chan remote.Command) er
 			defer stop()
 		}
 	}
-	password, err := remote.LoadPassword(c.Credential)
+	var password *remote.PasswordRecord
+	var err error
+	if c.Privileged && len(c.CredentialRecord) > 0 {
+		password, err = remote.ParsePasswordRecord(c.CredentialRecord)
+		clear(c.CredentialRecord)
+	} else {
+		password, err = remote.LoadPassword(c.Credential)
+	}
 	if err != nil {
 		return err
 	}
@@ -558,6 +564,7 @@ func (h *host) session(ctx context.Context, req request, cmds <-chan remote.Comm
 		Type: "answer", SDP: answer, Displays: outputs.list(), Control: control,
 		ActiveScreen: mainScreen,
 		Version:      releaseVersion, Platform: runtime.GOOS, Clipboard: control && h.clipboard,
+		Privileged:       privilegedHost(),
 		PrivacySupported: privacySupported(), LockAfterSupported: lockAfterSupported(),
 		AudioSupported: audioOK, Audio: &wantAudio,
 		Wake: remote.LocalWakeAdapters(),
@@ -671,6 +678,17 @@ func (h *host) session(ctx context.Context, req request, cmds <-chan remote.Comm
 			case "ping":
 				if put(req.conn, remote.Message{Type: "pong"}) != nil {
 					return nil
+				}
+			case "sas":
+				if !streaming || !control || !privilegedHost() {
+					err = put(req.conn, remote.Message{Type: "sas-failed"})
+				} else if e := sendHostSAS(); e != nil {
+					err = put(req.conn, remote.Message{Type: "sas-failed"})
+				} else {
+					err = put(req.conn, remote.Message{Type: "sas-ok"})
+				}
+				if err != nil {
+					return err
 				}
 			case "clip-get", "clip":
 				if !streaming || !control || !h.clipboard || !valid() || !activeDesktop() || reading || writing {

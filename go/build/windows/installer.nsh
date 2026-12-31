@@ -590,15 +590,18 @@ SectionEnd
   SetRegView 64
   ReadRegStr $R8 HKLM "Software\Classes\CLSID\${HP_UNLOCK_CLSID}\InprocServer32" ""
   SetRegView lastused
+  StrCpy $R9 ""
+  ReadRegStr $R9 HKLM "SYSTEM\CurrentControlSet\Services\HppDeskRemote" "ImagePath"
   ${If} $R8 != ""
+  ${OrIf} $R9 != ""
     ${IfNot} ${FileExists} "$HpMain"
-      !insertmacro HpStop 5 "无法移除 Windows 系统解锁组件：主程序不存在，请先恢复安装后重试。"
+      !insertmacro HpStop 5 "无法移除 Windows 解锁或高权限远程服务：主程序不存在，请先恢复安装后重试。"
     ${EndIf}
     ClearErrors
     ExecWait '"$HpMain" --remove-windows-unlock' $0
     ${If} ${Errors}
     ${OrIf} $0 != 0
-      !insertmacro HpStop 5 "无法移除 Windows 系统解锁组件，请确认管理员权限后重试卸载。"
+      !insertmacro HpStop 5 "无法移除 Windows 解锁或高权限远程服务，请确认管理员权限后重试卸载。"
     ${EndIf}
   ${EndIf}
 !macroend

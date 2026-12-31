@@ -13,6 +13,10 @@ func RegisterPassword([]byte) ([]byte, error) {
 	return nil, errors.New("此平台暂不支持远程桌面")
 }
 
+func ExportPasswordRecord([]byte) ([]byte, error) {
+	return nil, errors.New("此平台暂不支持远程桌面")
+}
+
 type Worker struct{}
 
 func Start(Command, func(Event)) (*Worker, error) {

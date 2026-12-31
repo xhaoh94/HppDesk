@@ -30,6 +30,14 @@ func checkAuthentication(t *testing.T, pw []byte) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	exported, err := ExportPasswordRecord(sealed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := ParsePasswordRecord(exported)
+	if err != nil || string(parsed.Keys) != string(host.Keys) || string(parsed.Record) != string(host.Record) {
+		t.Fatal("导出给 SYSTEM worker 的凭据不一致", err)
+	}
 	sealed[len(sealed)-1] ^= 1
 	if _, err = LoadPassword(sealed); err == nil {
 		t.Fatal("corrupt credential")

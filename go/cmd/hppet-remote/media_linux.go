@@ -47,7 +47,7 @@ import (
 	"hppet/internal/remote"
 )
 
-func checkWorker() error {
+func checkWorker(remote.Command) error {
 	if os.Geteuid() == 0 || os.Getuid() != os.Geteuid() || os.Getgid() != os.Getegid() {
 		return errors.New("请用普通用户启动远程组件")
 	}

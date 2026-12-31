@@ -71,9 +71,66 @@ inline DesktopSyncState checkThreadInputDesktop() {
     return state;
 }
 
-// hppet runs in the interactive user's session. Never follow a desktop switch.
-inline DesktopSyncState syncThreadInputDesktopDetailed(HDESK* = nullptr) {
-    return checkThreadInputDesktop();
+// Switches the current thread to the active input desktop and retains the assigned HDESK.
+// When ownedOut is provided, transfers handle ownership to the caller (to close after thread exit).
+inline DesktopSyncState syncThreadInputDesktopDetailed(HDESK* ownedOut = nullptr) {
+    struct Holder {
+        HDESK owned = nullptr;
+        ~Holder() {
+            if (owned) CloseDesktop(owned);
+        }
+    };
+
+    DesktopSyncState state{};
+    HDESK input = OpenInputDesktop(0, FALSE, GENERIC_ALL);
+    if (!input) {
+        input = OpenInputDesktop(0, FALSE, DESKTOP_READOBJECTS | DESKTOP_WRITEOBJECTS | DESKTOP_SWITCHDESKTOP);
+    }
+    if (!input) {
+        state.lastError = GetLastError();
+        return state;
+    }
+
+    DWORD inputNameErr = ERROR_SUCCESS;
+    const std::wstring inputName = desktopObjectName(input, &inputNameErr);
+    HDESK current = GetThreadDesktop(GetCurrentThreadId());
+    const std::wstring currentName = desktopObjectName(current);
+
+    if (!inputName.empty() && !currentName.empty() &&
+        _wcsicmp(inputName.c_str(), currentName.c_str()) == 0) {
+        CloseDesktop(input);
+        state.attachedToInput = true;
+        state.isSecure = (_wcsicmp(inputName.c_str(), L"Default") != 0);
+        return state;
+    }
+
+    if (!SetThreadDesktop(input)) {
+        state.lastError = GetLastError();
+        state.mismatch = !inputName.empty() && !currentName.empty();
+        state.isSecure = !inputName.empty() && (_wcsicmp(inputName.c_str(), L"Default") != 0);
+        CloseDesktop(input);
+        return state;
+    }
+
+    if (ownedOut) {
+        if (*ownedOut && *ownedOut != input) {
+            CloseDesktop(*ownedOut);
+        }
+        *ownedOut = input;
+    } else {
+        thread_local Holder holder;
+        if (holder.owned && holder.owned != input) {
+            CloseDesktop(holder.owned);
+        }
+        holder.owned = input;
+    }
+    state.changed = true;
+    state.attachedToInput = true;
+    state.isSecure = !inputName.empty() && (_wcsicmp(inputName.c_str(), L"Default") != 0);
+    if (inputName.empty() && inputNameErr != ERROR_SUCCESS) {
+        state.lastError = inputNameErr;
+    }
+    return state;
 }
 
 inline bool syncThreadInputDesktop() {

@@ -13,7 +13,9 @@
 #include <cstring>
 #include <deque>
 #include <limits>
+#include <sddl.h>
 #include <thread>
+#include <vector>
 
 // 合并连续相对鼠标位移（op 9），减少输入 worker 的锁屏检测与系统注入次数。
 static bool mergeRelative(std::vector<uint8_t>& dst,const uint8_t* src,size_t len){
@@ -27,7 +29,36 @@ static bool mergeRelative(std::vector<uint8_t>& dst,const uint8_t* src,size_t le
     return true;
 }
 
+static bool systemWorker(){
+    static const bool value=[]{
+        HANDLE token=nullptr;
+        if(!OpenProcessToken(GetCurrentProcess(),TOKEN_QUERY,&token)) return false;
+        DWORD size=0;
+        GetTokenInformation(token,TokenUser,nullptr,0,&size);
+        bool system=false;
+        if(size){
+            std::vector<BYTE> buffer(size);
+            if(GetTokenInformation(token,TokenUser,buffer.data(),size,&size)){
+                auto* user=reinterpret_cast<TOKEN_USER*>(buffer.data());
+                BYTE systemSid[SECURITY_MAX_SID_SIZE]{};
+                DWORD systemSize=sizeof(systemSid);
+                if(CreateWellKnownSid(WinLocalSystemSid,nullptr,systemSid,&systemSize)){
+                    system=EqualSid(user->User.Sid,systemSid)!=FALSE;
+                }
+            }
+        }
+        CloseHandle(token);
+        return system;
+    }();
+    return value;
+}
+
 static int desktop(){
+    if(systemWorker()){
+        // SYSTEM worker 可进入 Winlogon 桌面（UAC、锁屏）。
+        const auto d=tv::checkThreadInputDesktop();
+        return (d.attachedToInput || d.mismatch) ? 1 : 0;
+    }
     // Windows 11 的锁屏壁纸（时钟、日期）仍在 Default 桌面上渲染，单看输入桌面
     // 会误判为已解锁；WTS 会话锁定标志才能可靠识别锁屏，锁屏后不再注入输入，
     // 并让 Go 侧走系统密码解锁流程。
@@ -135,7 +166,10 @@ struct Session {
                 }
                 // 一次唤醒只做一次桌面/锁屏检测，再批处理当前排队的所有输入，
                 // 避免每个鼠标移动包都调用 WTS/OpenInputDesktop 堆积延迟。
-                const bool allowed=desktop();
+                bool allowed=desktop();
+                if(allowed && systemWorker()){
+                    allowed=tv::syncThreadInputDesktopDetailed().attachedToInput;
+                }
                 InputDesktopScope scope(allowed);
                 for(;;){
                     std::vector<uint8_t> packet;
@@ -386,6 +420,7 @@ static int stream(void *handle,int width,int height,int fps,int bps,uint32_t scr
 static int capture(void *handle,hp_picture *pic,uint8_t *dst,int cap){
     auto &s=*static_cast<Session*>(handle);
     if(!s.raw||s.stopped||!desktop())return -1;
+    if(systemWorker()) tv::syncThreadInputDesktop();
     auto &d=*s.raw;
     const auto result=d.captureFrame(0,s.showCursor);
     if(result==tv::CaptureResult::Frame)s.captured=true;
