@@ -4,6 +4,9 @@
 package main
 
 import (
+	"image/png"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -11,11 +14,28 @@ import (
 	"hppet/internal/remote"
 )
 
+func saveFileShot(t *testing.T, tt *ui.Tester, name string) {
+	t.Helper()
+	dir := filepath.Join("..", "..", ".ui-shots")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Create(filepath.Join(dir, name+".png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := png.Encode(f, tt.Image()); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestFilesViewerLayout(t *testing.T) {
 	v := newFileViewer(remote.Command{Target: remote.Peer{Name: "archlinux", IP: "192.168.1.20"}, Route: "直连"})
 	tt := ui.NewTester(v.view, 1120, 720)
 	defer tt.Close()
 	tt.Frame()
+	saveFileShot(t, tt, "remote-files-login")
 	for _, text := range []string{"HppDesk", "传输文件", "archlinux", "显示密码", "验证并连接", "关闭连接窗口"} {
 		if !tt.HasText(text) {
 			t.Fatalf("登录页缺少 %q: %v", text, tt.Texts())
@@ -46,6 +66,7 @@ func TestFilesViewerLayout(t *testing.T) {
 	}})
 	v.toast.Set("")
 	tt.Frame()
+	saveFileShot(t, tt, "remote-files")
 	for _, text := range []string{"本机", "远程电脑", "上级目录", "刷新本机目录", "新建远程文件夹", "传输到右侧目录", "下载到左侧目录", "清空本机选择", "清空远程选择", "docs", "报告 数据.bin", "子目录", "旧文件.txt", "选择远程 子目录", "选择远程 旧文件.txt", "传输 2 个文件 · 上传中", "625.0 KB / 1.2 MB", "500.0 KB/s", "本机：已选 1 项，共 2 个文件 / 1.2 MB", "远程：已选 1 项，共 2 个文件 / 1.5 MB"} {
 		if !tt.HasText(text) {
 			t.Fatalf("文件窗口缺少 %q: %v", text, tt.Texts())
@@ -65,6 +86,7 @@ func TestFilesViewerLayout(t *testing.T) {
 		Remember: ui.NewSignal(false), Choice: make(chan string, 1),
 	})
 	tt.Frame()
+	saveFileShot(t, tt, "remote-files-conflict")
 	for _, text := range []string{"远程存在同名文件", "覆盖", "跳过", "自动重命名", "对其余文件使用相同处理方式"} {
 		if !tt.HasText(text) {
 			t.Fatalf("文件冲突弹窗缺少 %q: %v", text, tt.Texts())
